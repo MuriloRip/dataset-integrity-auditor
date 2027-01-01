@@ -1,0 +1,13 @@
+# Exemplo de configuração. Copie e ajuste os valores do seu dataset.
+phash_threshold = 5
+imbalance_ratio = 3.0
+fail_on = "any"
+jobs = 4
+
+[rules]
+corrupt_images = true
+exact_duplicates = true
+visual_duplicates = true
+leakage = true
+missing_classes = true
+class_imbalance = true

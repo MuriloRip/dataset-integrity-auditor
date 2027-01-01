@@ -7,10 +7,13 @@ import json
 import sys
 from collections.abc import Sequence
 from pathlib import Path
+from typing import Any
 
 from ._version import __version__
 from .audit import AuditInputError, audit_dataset
-from .report import render_html
+from .baseline import apply_baseline, build_baseline, load_baseline
+from .config import FAIL_ON_VALUES, load_config
+from .report import render_csv, render_html
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -27,6 +30,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Diretório raiz com train/, val/ ou validation/ e test/, com subpastas por classe.",
     )
     parser.add_argument(
+        "--config",
+        type=Path,
+        help="Arquivo de configuração .toml ou .json. A CLI tem precedência sobre ele.",
+    )
+    parser.add_argument(
         "--json",
         type=Path,
         default=Path("dataset-audit.json"),
@@ -39,75 +47,144 @@ def build_parser() -> argparse.ArgumentParser:
         help="Caminho do relatório HTML autocontido (padrão: dataset-audit.html).",
     )
     parser.add_argument(
+        "--csv",
+        type=Path,
+        help="Também gravar um CSV com uma linha por achado neste caminho.",
+    )
+    parser.add_argument(
+        "--baseline",
+        type=Path,
+        help="Baseline JSON de achados conhecidos; só achado novo reprova.",
+    )
+    parser.add_argument(
+        "--write-baseline",
+        type=Path,
+        help="Gravar os achados atuais como baseline JSON e sair com código 0.",
+    )
+    parser.add_argument(
         "--phash-threshold",
         type=int,
-        default=5,
-        help="Distância máxima de Hamming do dHash para duplicata visual (0-64; padrão: 5).",
+        help="Distância máxima de Hamming do dHash para duplicata visual (0-64).",
     )
     parser.add_argument(
         "--imbalance-ratio",
         type=float,
-        default=3.0,
-        help="Razão maior/menor classe que gera alerta (padrão: 3.0).",
+        help="Razão maior/menor classe que gera alerta.",
     )
     parser.add_argument(
-        "--no-json",
-        action="store_true",
-        help="Não gerar relatório JSON.",
+        "--fail-on",
+        choices=FAIL_ON_VALUES,
+        help="Quais achados novos geram código 1: any, critical, warning ou none.",
     )
+    parser.add_argument(
+        "--jobs",
+        type=int,
+        help="Threads para inspecionar imagens (1-32).",
+    )
+    parser.add_argument("--no-json", action="store_true", help="Não gerar relatório JSON.")
+    parser.add_argument("--no-html", action="store_true", help="Não gerar relatório HTML.")
     parser.add_argument(
         "--version",
         action="version",
         version=f"%(prog)s {__version__}",
     )
-    parser.add_argument(
-        "--no-html",
-        action="store_true",
-        help="Não gerar relatório HTML.",
-    )
     return parser
-
 
 
 def _validate_outputs(dataset: Path, outputs: list[Path]) -> None:
     resolved_dataset = dataset.expanduser().resolve()
     resolved_outputs = [output.expanduser().resolve() for output in outputs]
     if len(set(resolved_outputs)) != len(resolved_outputs):
-        raise AuditInputError("Os relatórios JSON e HTML precisam de caminhos diferentes.")
+        raise AuditInputError("Os arquivos de saída precisam de caminhos diferentes.")
     for output in resolved_outputs:
         if output == resolved_dataset or resolved_dataset in output.parents:
             raise AuditInputError(
-                "O relatório não pode ser gravado dentro do dataset auditado. "
+                "A saída não pode ser gravada dentro do dataset auditado. "
                 "Escolha um caminho fora dele."
             )
+
+
+def _write_text(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _should_fail(report: dict[str, Any], fail_on: str) -> bool:
+    if fail_on == "none":
+        return False
+    for finding in report["findings"]:
+        if finding.get("known_in_baseline"):
+            continue
+        if fail_on == "any":
+            return True
+        if finding["severity"] == fail_on:
+            return True
+    return False
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
 
-    outputs = []
+    outputs: list[Path] = []
     if not args.no_json:
         outputs.append(args.json)
     if not args.no_html:
         outputs.append(args.html)
+    if args.csv is not None:
+        outputs.append(args.csv)
+    if args.write_baseline is not None:
+        outputs.append(args.write_baseline)
 
     try:
+        if args.baseline is not None and args.write_baseline is not None:
+            raise AuditInputError("Use --baseline ou --write-baseline, não os dois.")
         _validate_outputs(args.dataset, outputs)
+        config = load_config(args.config)
+        threshold = (
+            args.phash_threshold
+            if args.phash_threshold is not None
+            else config.phash_threshold
+        )
+        ratio = (
+            args.imbalance_ratio
+            if args.imbalance_ratio is not None
+            else config.imbalance_ratio
+        )
+        fail_on = args.fail_on if args.fail_on is not None else config.fail_on
+        jobs = args.jobs if args.jobs is not None else config.jobs
+
         report = audit_dataset(
             args.dataset,
-            phash_threshold=args.phash_threshold,
-            imbalance_ratio=args.imbalance_ratio,
+            phash_threshold=threshold,
+            imbalance_ratio=ratio,
+            fail_on=fail_on,
+            jobs=jobs,
+            rules=config.rules,
         )
+        baseline = load_baseline(args.baseline) if args.baseline is not None else None
+        apply_baseline(report, baseline)
+
         if not args.no_json:
-            args.json.parent.mkdir(parents=True, exist_ok=True)
-            args.json.write_text(
+            _write_text(
+                args.json,
                 json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n",
-                encoding="utf-8",
             )
         if not args.no_html:
-            args.html.parent.mkdir(parents=True, exist_ok=True)
-            args.html.write_text(render_html(report), encoding="utf-8")
+            _write_text(args.html, render_html(report))
+        if args.csv is not None:
+            _write_text(args.csv, render_csv(report))
+        if args.write_baseline is not None:
+            _write_text(
+                args.write_baseline,
+                json.dumps(
+                    build_baseline(report),
+                    ensure_ascii=False,
+                    indent=2,
+                    allow_nan=False,
+                )
+                + "\n",
+            )
     except AuditInputError as exc:
         print(f"Erro de entrada: {exc}", file=sys.stderr)
         return 2
@@ -124,11 +201,22 @@ def main(argv: Sequence[str] | None = None) -> int:
         f"{summary['critical_findings']} achados críticos, "
         f"{summary['warning_findings']} alertas."
     )
+    if args.baseline is not None:
+        print(
+            f"Baseline: {summary['known_findings']} conhecidos, "
+            f"{summary['new_findings']} novos, "
+            f"{summary['resolved_findings']} resolvidos."
+        )
     if not args.no_json:
         print(f"JSON: {args.json}")
     if not args.no_html:
         print(f"HTML: {args.html}")
-    return 1 if summary["total_findings"] else 0
+    if args.csv is not None:
+        print(f"CSV: {args.csv}")
+    if args.write_baseline is not None:
+        print(f"Baseline gravado: {args.write_baseline}")
+        return 0
+    return 1 if _should_fail(report, fail_on) else 0
 
 
 if __name__ == "__main__":

@@ -8,8 +8,10 @@ Ele não treina modelos, não corrige o dataset e não envia dados para fora.
 from __future__ import annotations
 
 import hashlib
+import json
 import math
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -79,6 +81,25 @@ class Finding:
     message: str
     paths: tuple[str, ...] = ()
     details: dict[str, Any] | None = None
+
+
+def finding_fingerprint(finding: dict[str, Any]) -> str:
+    """Identifica um achado sem depender da mensagem ou da ordem das chaves."""
+
+    payload = {
+        "severity": finding.get("severity"),
+        "kind": finding.get("kind"),
+        "paths": sorted(str(path) for path in finding.get("paths", [])),
+        "details": finding.get("details", {}),
+    }
+    encoded = json.dumps(
+        payload,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    ).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def sha256_file(path: Path) -> str:
@@ -236,31 +257,99 @@ def group_records(records: list[ImageRecord], key: str) -> list[list[ImageRecord
     return [group for group in grouped.values() if len(group) > 1]
 
 
-def visual_duplicate_groups(
+def _band_keys(value: int, threshold: int) -> list[tuple[int, int, int]]:
+    """Divide o hash em threshold+1 bandas.
+
+    Se dois hashes diferem em no máximo `threshold` bits, pelo menos uma
+    banda é idêntica. Isso permite gerar candidatos por índice em vez de
+    comparar todos os pares quando o limiar é pequeno.
+    """
+
+    bands = threshold + 1
+    keys: list[tuple[int, int, int]] = []
+    remaining_bits = 64
+    shift = 64
+    for band in range(bands):
+        width = remaining_bits // (bands - band)
+        shift -= width
+        mask = (1 << width) - 1
+        keys.append((band, width, (value >> shift) & mask))
+        remaining_bits -= width
+    return keys
+
+
+def _candidate_hash_pairs(
+    hashes: list[int], threshold: int
+) -> tuple[set[tuple[int, int]], str]:
+    unique = sorted(set(hashes))
+    candidates: set[tuple[int, int]] = {(value, value) for value in unique}
+    if threshold > 10:
+        # Com limiar alto as bandas ficam pequenas demais e quase tudo vira
+        # candidato. Nesse caso a varredura completa é mais previsível.
+        for index, left in enumerate(unique):
+            for right in unique[index + 1 :]:
+                candidates.add((left, right))
+        return candidates, "all-pairs"
+
+    buckets: dict[tuple[int, int, int], list[int]] = defaultdict(list)
+    for value in unique:
+        for key in _band_keys(value, threshold):
+            buckets[key].append(value)
+    for values in buckets.values():
+        ordered = sorted(set(values))
+        for index, left in enumerate(ordered):
+            for right in ordered[index + 1 :]:
+                candidates.add((left, right))
+    return candidates, "banded-index"
+
+
+def visual_duplicate_analysis(
     records: list[ImageRecord],
     threshold: int,
-) -> tuple[list[list[ImageRecord]], list[dict[str, Any]]]:
+) -> tuple[list[list[ImageRecord]], list[dict[str, Any]], dict[str, Any]]:
     valid = [record for record in records if record.valid and record.dhash]
+    index_by_id = {id(record): index for index, record in enumerate(valid)}
+    records_by_hash: dict[int, list[ImageRecord]] = defaultdict(list)
+    for record in valid:
+        records_by_hash[int(str(record.dhash), 16)].append(record)
+
+    candidate_pairs, strategy = _candidate_hash_pairs(
+        list(records_by_hash), threshold
+    )
     union_find = UnionFind(len(valid))
     pairs: list[dict[str, Any]] = []
+    checked_hash_pairs = 0
 
-    for left_index, left in enumerate(valid):
-        left_hash = int(str(left.dhash), 16)
-        for right_index in range(left_index + 1, len(valid)):
-            right = valid[right_index]
+    for left_hash, right_hash in sorted(candidate_pairs):
+        distance = hamming_distance(left_hash, right_hash)
+        checked_hash_pairs += 1
+        if distance > threshold:
+            continue
+        left_records = records_by_hash[left_hash]
+        right_records = records_by_hash[right_hash]
+        if left_hash == right_hash:
+            record_pairs = [
+                (left_records[i], left_records[j])
+                for i in range(len(left_records))
+                for j in range(i + 1, len(left_records))
+            ]
+        else:
+            record_pairs = [
+                (left, right) for left in left_records for right in right_records
+            ]
+        for left, right in record_pairs:
             if left.sha256 == right.sha256:
                 continue
-            distance = hamming_distance(left_hash, int(str(right.dhash), 16))
-            if distance <= threshold:
-                union_find.union(left_index, right_index)
-                pairs.append(
-                    {
-                        "left": left.path,
-                        "right": right.path,
-                        "distance": distance,
-                        "cross_split": left.split != right.split,
-                    }
-                )
+            first, second = sorted((left, right), key=lambda record: record.path)
+            union_find.union(index_by_id[id(first)], index_by_id[id(second)])
+            pairs.append(
+                {
+                    "left": first.path,
+                    "right": second.path,
+                    "distance": distance,
+                    "cross_split": first.split != second.split,
+                }
+            )
 
     grouped: dict[int, list[ImageRecord]] = defaultdict(list)
     for index, record in enumerate(valid):
@@ -268,6 +357,21 @@ def visual_duplicate_groups(
     groups = [group for group in grouped.values() if len(group) > 1]
     groups.sort(key=lambda group: group[0].path)
     pairs.sort(key=lambda pair: (pair["distance"], pair["left"], pair["right"]))
+    unique_hashes = len(records_by_hash)
+    stats = {
+        "strategy": strategy,
+        "unique_dhashes": unique_hashes,
+        "candidate_hash_pairs_checked": checked_hash_pairs,
+        "total_hash_pairs": unique_hashes * (unique_hashes + 1) // 2,
+    }
+    return groups, pairs, stats
+
+
+def visual_duplicate_groups(
+    records: list[ImageRecord],
+    threshold: int,
+) -> tuple[list[list[ImageRecord]], list[dict[str, Any]]]:
+    groups, pairs, _stats = visual_duplicate_analysis(records, threshold)
     return groups, pairs
 
 
@@ -282,21 +386,47 @@ def serialize_group(group: list[ImageRecord]) -> dict[str, Any]:
     }
 
 
+DEFAULT_RULES = {
+    "corrupt_images": True,
+    "exact_duplicates": True,
+    "visual_duplicates": True,
+    "leakage": True,
+    "missing_classes": True,
+    "class_imbalance": True,
+}
+
+
 def audit_dataset(
     root: Path,
     *,
     phash_threshold: int = 5,
     imbalance_ratio: float = 3.0,
+    fail_on: str = "any",
+    jobs: int = 1,
+    rules: dict[str, bool] | None = None,
 ) -> dict[str, Any]:
     if isinstance(phash_threshold, bool) or not 0 <= phash_threshold <= 64:
         raise AuditInputError("--phash-threshold deve estar entre 0 e 64.")
     if not math.isfinite(imbalance_ratio) or imbalance_ratio < 1:
         raise AuditInputError("--imbalance-ratio deve ser um número finito maior ou igual a 1.")
+    if fail_on not in {"any", "critical", "warning", "none"}:
+        raise AuditInputError("--fail-on deve ser any, critical, warning ou none.")
+    if isinstance(jobs, bool) or not isinstance(jobs, int) or not 1 <= jobs <= 32:
+        raise AuditInputError("--jobs deve ser um inteiro entre 1 e 32.")
+    active_rules = dict(DEFAULT_RULES)
+    if rules is not None:
+        unknown = sorted(set(rules) - set(DEFAULT_RULES))
+        if unknown:
+            raise AuditInputError("Regras desconhecidas: " + ", ".join(unknown) + ".")
+        for name, value in rules.items():
+            if not isinstance(value, bool):
+                raise AuditInputError(f"Regra '{name}' deve ser true ou false.")
+            active_rules[name] = value
 
     root = root.expanduser().resolve()
     split_dirs = discover_splits(root)
 
-    records: list[ImageRecord] = []
+    tasks: list[tuple[str, str, Path]] = []
     ignored_files = 0
     for split in CANONICAL_SPLITS:
         split_dir = split_dirs.get(split)
@@ -304,8 +434,17 @@ def audit_dataset(
             continue
         image_files, ignored = iter_image_files(split_dir)
         ignored_files += ignored
-        for path, class_name in image_files:
-            records.append(inspect_image(root, split, class_name, path))
+        tasks.extend((split, class_name, path) for path, class_name in image_files)
+
+    def inspect_task(task: tuple[str, str, Path]) -> ImageRecord:
+        split, class_name, path = task
+        return inspect_image(root, split, class_name, path)
+
+    if jobs == 1:
+        records = [inspect_task(task) for task in tasks]
+    else:
+        with ThreadPoolExecutor(max_workers=jobs) as executor:
+            records = list(executor.map(inspect_task, tasks))
 
     if not records:
         raise AuditInputError(
@@ -317,7 +456,9 @@ def audit_dataset(
     corrupt_records = [record for record in records if not record.valid]
     exact_groups = group_records(records, "sha256")
     exact_groups.sort(key=lambda group: group[0].path)
-    visual_groups, visual_pairs = visual_duplicate_groups(records, phash_threshold)
+    visual_groups, visual_pairs, visual_stats = visual_duplicate_analysis(
+        records, phash_threshold
+    )
 
     exact_leakage = [group for group in exact_groups if len({r.split for r in group}) > 1]
     visual_leakage = [group for group in visual_groups if len({r.split for r in group}) > 1]
@@ -347,7 +488,7 @@ def audit_dataset(
             "missing_classes": missing_classes,
         }
 
-        if missing_classes:
+        if missing_classes and active_rules["missing_classes"]:
             findings.append(
                 Finding(
                     severity="warning",
@@ -359,7 +500,7 @@ def audit_dataset(
                     details={"split": split, "classes": missing_classes},
                 )
             )
-        if ratio is not None and ratio >= imbalance_ratio:
+        if ratio is not None and ratio >= imbalance_ratio and active_rules["class_imbalance"]:
             findings.append(
                 Finding(
                     severity="warning",
@@ -379,7 +520,7 @@ def audit_dataset(
     present_overall = [count for count in overall_counts.values() if count > 0]
     overall_ratio = max(present_overall) / min(present_overall) if present_overall else None
 
-    for record in corrupt_records:
+    for record in corrupt_records if active_rules["corrupt_images"] else []:
         findings.append(
             Finding(
                 severity="critical",
@@ -392,6 +533,10 @@ def audit_dataset(
 
     for group in exact_groups:
         serialized = serialize_group(group)
+        if serialized["cross_split"] and not active_rules["leakage"]:
+            continue
+        if not serialized["cross_split"] and not active_rules["exact_duplicates"]:
+            continue
         if serialized["cross_split"]:
             findings.append(
                 Finding(
@@ -418,6 +563,10 @@ def audit_dataset(
 
     for group in visual_groups:
         serialized = serialize_group(group)
+        if serialized["cross_split"] and not active_rules["leakage"]:
+            continue
+        if not serialized["cross_split"] and not active_rules["visual_duplicates"]:
+            continue
         if serialized["cross_split"]:
             findings.append(
                 Finding(
@@ -461,10 +610,30 @@ def audit_dataset(
         "critical_findings": sum(1 for finding in findings if finding.severity == "critical"),
         "warning_findings": sum(1 for finding in findings if finding.severity == "warning"),
         "total_findings": len(findings),
+        "known_findings": 0,
+        "new_findings": len(findings),
+        "resolved_findings": 0,
+        "visual_candidate_hash_pairs_checked": visual_stats[
+            "candidate_hash_pairs_checked"
+        ],
+        "visual_total_hash_pairs": visual_stats["total_hash_pairs"],
     }
 
+    serialized_findings = []
+    for finding in findings:
+        item: dict[str, Any] = {
+            "severity": finding.severity,
+            "kind": finding.kind,
+            "message": finding.message,
+            "paths": list(finding.paths),
+            "details": finding.details or {},
+        }
+        item["fingerprint"] = finding_fingerprint(item)
+        item["known_in_baseline"] = False
+        serialized_findings.append(item)
+
     return {
-        "schema_version": "1.0",
+        "schema_version": "2.0",
         "tool": "Dataset Integrity Auditor",
         "tool_version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -473,6 +642,10 @@ def audit_dataset(
             "phash_algorithm": "dHash 8x8",
             "phash_threshold": phash_threshold,
             "imbalance_ratio": imbalance_ratio,
+            "fail_on": fail_on,
+            "jobs": jobs,
+            "rules": active_rules,
+            "visual_search": visual_stats,
             "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
         },
         "summary": summary,
@@ -485,15 +658,13 @@ def audit_dataset(
             "exact": [serialize_group(group) for group in exact_leakage],
             "visual": [serialize_group(group) for group in visual_leakage],
         },
-        "findings": [
-            {
-                "severity": finding.severity,
-                "kind": finding.kind,
-                "message": finding.message,
-                "paths": list(finding.paths),
-                "details": finding.details or {},
-            }
-            for finding in findings
-        ],
+        "findings": serialized_findings,
+        "baseline": {
+            "used": False,
+            "known_findings": 0,
+            "new_findings": len(findings),
+            "resolved_findings": 0,
+            "resolved": [],
+        },
         "images": [asdict(record) for record in records],
     }

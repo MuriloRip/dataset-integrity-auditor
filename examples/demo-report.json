@@ -1,13 +1,29 @@
 {
-  "schema_version": "1.0",
+  "schema_version": "2.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "1.0.0",
-  "generated_at": "2027-01-01T15:07:32.196348+00:00",
+  "tool_version": "2.0.0",
+  "generated_at": "2027-01-01T16:04:55.958561+00:00",
   "dataset_root": "synthetic-dataset",
   "config": {
     "phash_algorithm": "dHash 8x8",
     "phash_threshold": 5,
     "imbalance_ratio": 3.0,
+    "fail_on": "any",
+    "jobs": 4,
+    "rules": {
+      "corrupt_images": true,
+      "exact_duplicates": true,
+      "visual_duplicates": true,
+      "leakage": true,
+      "missing_classes": true,
+      "class_imbalance": true
+    },
+    "visual_search": {
+      "strategy": "banded-index",
+      "unique_dhashes": 10,
+      "candidate_hash_pairs_checked": 15,
+      "total_hash_pairs": 55
+    },
     "supported_extensions": [
       ".bmp",
       ".gif",
@@ -35,7 +51,12 @@
     "visual_leakage_groups": 1,
     "critical_findings": 3,
     "warning_findings": 1,
-    "total_findings": 4
+    "total_findings": 4,
+    "known_findings": 0,
+    "new_findings": 4,
+    "resolved_findings": 0,
+    "visual_candidate_hash_pairs_checked": 15,
+    "visual_total_hash_pairs": 55
   },
   "splits": {
     "train": {
@@ -127,8 +148,8 @@
   ],
   "visual_duplicate_pairs": [
     {
-      "left": "validation/cachorros/cachorro-val.png",
-      "right": "test/cachorros/cachorro-quase-igual.png",
+      "left": "test/cachorros/cachorro-quase-igual.png",
+      "right": "validation/cachorros/cachorro-val.png",
       "distance": 0,
       "cross_split": true
     }
@@ -179,7 +200,9 @@
       ],
       "details": {
         "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'"
-      }
+      },
+      "fingerprint": "a39e868e824629df3ed505ca26732c2a1c6bc7732bf8d4e0fdae85ea05a49079",
+      "known_in_baseline": false
     },
     {
       "severity": "critical",
@@ -195,7 +218,9 @@
           "test",
           "train"
         ]
-      }
+      },
+      "fingerprint": "999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863",
+      "known_in_baseline": false
     },
     {
       "severity": "critical",
@@ -211,7 +236,9 @@
           "val"
         ],
         "threshold": 5
-      }
+      },
+      "fingerprint": "e4c5060c5809ea2286e86b2cb35a32d40c90d336b5f244df98609a91e34bbd98",
+      "known_in_baseline": false
     },
     {
       "severity": "warning",
@@ -225,9 +252,18 @@
           "cachorros": 1,
           "gatos": 6
         }
-      }
+      },
+      "fingerprint": "e534f63ed51b5846931b6b4cbbc973ec37b659f0cdda7ae449a27662964e7379",
+      "known_in_baseline": false
     }
   ],
+  "baseline": {
+    "used": false,
+    "known_findings": 0,
+    "new_findings": 4,
+    "resolved_findings": 0,
+    "resolved": []
+  },
   "images": [
     {
       "path": "train/cachorros/cachorro-00.png",

@@ -1,8 +1,10 @@
-"""Renderização do relatório HTML autocontido."""
+"""Renderização dos relatórios HTML e CSV."""
 
 from __future__ import annotations
 
+import csv
 import html
+import io
 import json
 from typing import Any
 
@@ -65,7 +67,9 @@ def render_html(report: dict[str, Any]) -> str:
         for finding in findings:
             finding_rows.append(
                 "<article class='finding'>"
-                f"<div>{_badge(finding['severity'])} <code>{_esc(finding['kind'])}</code></div>"
+                f"<div>{_badge(finding['severity'])} <code>{_esc(finding['kind'])}</code>"
+                + (" <span class='badge known'>Conhecido</span>" if finding.get("known_in_baseline") else "")
+                + "</div>"
                 f"<p>{_esc(finding['message'])}</p>"
                 f"{_path_list(finding['paths'])}"
                 "</article>"
@@ -105,6 +109,7 @@ th {{ background:#eef2f3; }}
 .badge {{ display:inline-block; border-radius:999px; padding:3px 9px; font-size:.78rem; font-weight:700; }}
 .badge.critical {{ background:#fdedec; color:var(--red); }}
 .badge.warning {{ background:#fef9e7; color:var(--amber); }}
+.badge.known {{ background:#eaf2f8; color:#21618c; }}
 .paths {{ margin:10px 0 0; padding-left:20px; color:var(--muted); overflow-wrap:anywhere; }}
 .ok {{ background:#eafaf1; color:var(--green); border:1px solid #a9dfbf; padding:16px; border-radius:16px; }}
 pre {{ background:#17202a; color:#ecf0f1; padding:16px; border-radius:16px; overflow:auto; }}
@@ -139,3 +144,43 @@ footer {{ color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6;
 </body>
 </html>
 """
+
+
+def render_csv(report: dict[str, Any]) -> str:
+    """Uma linha por achado, para planilha e automação simples."""
+
+    output = io.StringIO(newline="")
+    writer = csv.DictWriter(
+        output,
+        fieldnames=[
+            "severity",
+            "kind",
+            "message",
+            "paths",
+            "fingerprint",
+            "known_in_baseline",
+            "details_json",
+        ],
+        lineterminator="\n",
+    )
+    writer.writeheader()
+    for finding in report["findings"]:
+        writer.writerow(
+            {
+                "severity": finding["severity"],
+                "kind": finding["kind"],
+                "message": finding["message"],
+                "paths": ";".join(finding["paths"]),
+                "fingerprint": finding.get("fingerprint", ""),
+                "known_in_baseline": str(
+                    bool(finding.get("known_in_baseline", False))
+                ).lower(),
+                "details_json": json.dumps(
+                    finding.get("details", {}),
+                    ensure_ascii=False,
+                    sort_keys=True,
+                    allow_nan=False,
+                ),
+            }
+        )
+    return output.getvalue()

@@ -1,0 +1,43 @@
+{
+  "schema_version": "1.0",
+  "tool": "Dataset Integrity Auditor",
+  "tool_version": "2.0.0",
+  "findings": [
+    {
+      "fingerprint": "999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863",
+      "severity": "critical",
+      "kind": "exact_leakage",
+      "paths": [
+        "train/gatos/gato-00.png",
+        "test/gatos/gato-vazado.png"
+      ],
+      "message": "Vazamento exato entre splits: a mesma imagem aparece em test, train."
+    },
+    {
+      "fingerprint": "a39e868e824629df3ed505ca26732c2a1c6bc7732bf8d4e0fdae85ea05a49079",
+      "severity": "critical",
+      "kind": "corrupt_image",
+      "paths": [
+        "test/gatos/quebrada.png"
+      ],
+      "message": "Imagem corrompida ou ilegível: test/gatos/quebrada.png"
+    },
+    {
+      "fingerprint": "e4c5060c5809ea2286e86b2cb35a32d40c90d336b5f244df98609a91e34bbd98",
+      "severity": "critical",
+      "kind": "visual_leakage",
+      "paths": [
+        "validation/cachorros/cachorro-val.png",
+        "test/cachorros/cachorro-quase-igual.png"
+      ],
+      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
+    },
+    {
+      "fingerprint": "e534f63ed51b5846931b6b4cbbc973ec37b659f0cdda7ae449a27662964e7379",
+      "severity": "warning",
+      "kind": "class_imbalance",
+      "paths": [],
+      "message": "Split train está desbalanceado: maior/menor classe = 6.00x (limiar 3.00x)."
+    }
+  ]
+}

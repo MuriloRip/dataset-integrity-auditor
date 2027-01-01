@@ -35,6 +35,9 @@ A primeira pasta dentro do split é o nome da classe; subpastas mais profundas c
 - Desbalanceamento por classe e classe ausente em split.
 - Relatório JSON estruturado para automação.
 - Relatório HTML autocontido para leitura humana.
+- CSV opcional, uma linha por achado.
+- Configuração opcional em TOML ou JSON.
+- Baseline de achados conhecidos para CI falhar só no que é novo.
 - Código de saída pronto para CI.
 
 ## Instalação
@@ -76,8 +79,57 @@ dataset-integrity-auditor ./dataset --phash-threshold 5 --imbalance-ratio 3.0
 
 - `--phash-threshold`: distância máxima de Hamming do dHash para considerar duplicata visual. Padrão: `5`. Menor é mais conservador; maior encontra mais parecidas e pode gerar falso positivo.
 - `--imbalance-ratio`: razão entre a maior e a menor classe; gera alerta quando a razão atinge ou passa esse valor. Padrão: `3.0`.
+- `--csv caminho`: também grava CSV com uma linha por achado.
+- `--config caminho`: lê limiares e regras de um arquivo TOML ou JSON.
+- `--baseline caminho`: usa um baseline de achados conhecidos.
+- `--write-baseline caminho`: grava os achados atuais como baseline e sai com código `0`.
+- `--fail-on any|critical|warning|none`: define quais achados novos geram código `1`. Padrão: `any`.
+- `--jobs N`: inspeciona imagens com N threads, de 1 a 32. O resultado mantém a mesma ordem.
 - `--no-json` e `--no-html`: desliga a geração de um dos relatórios.
 - `--version`: mostra a versão instalada.
+
+### Configuração
+
+Exemplo em `examples/dataset-audit.toml`:
+
+```toml
+phash_threshold = 5
+imbalance_ratio = 3.0
+fail_on = "any"
+jobs = 4
+
+[rules]
+corrupt_images = true
+exact_duplicates = true
+visual_duplicates = true
+leakage = true
+missing_classes = true
+class_imbalance = true
+```
+
+Uso:
+
+```bash
+dataset-integrity-auditor ./dataset --config dataset-audit.toml
+```
+
+A precedência é simples: **CLI > arquivo de configuração > padrão**. Chave desconhecida, tipo errado, limiar fora da faixa e regra desconhecida são erro de entrada, código `2`. Desligar uma regra tira aquele tipo de achado do relatório e do código de saída; as contagens estruturais continuam no JSON.
+
+### Baseline para CI
+
+Dataset antigo costuma ter problema conhecido que ninguém vai corrigir hoje. O baseline registra esses achados para o CI reprovar só quando aparece problema novo:
+
+```bash
+# Uma vez, depois de revisar os achados atuais:
+dataset-integrity-auditor ./dataset --write-baseline baseline.json
+
+# No CI:
+dataset-integrity-auditor ./dataset --baseline baseline.json --csv audit.csv
+```
+
+Achado conhecido continua aparecendo no JSON, HTML e CSV, marcado como conhecido. Ele só não reprova. Achado novo reprova conforme `--fail-on`. Achado que sumiu aparece como resolvido no relatório.
+
+O fingerprint do achado usa severidade, tipo, caminhos e detalhes. Se o grupo muda de caminho ou de composição, ele conta como achado novo e o antigo como resolvido. Revise antes de regravar o baseline; baseline não é lixeira.
 
 Grave os relatórios fora do dataset. A CLI recusa caminho de saída dentro da pasta auditada, para o relatório não virar parte dos dados nem sobrescrever uma imagem.
 
@@ -85,9 +137,9 @@ Grave os relatórios fora do dataset. A CLI recusa caminho de saída dentro da p
 
 | Código | Significado |
 | ---: | --- |
-| `0` | Auditoria concluída sem achados. |
-| `1` | Auditoria concluída com achados críticos ou alertas. |
-| `2` | Erro de uso ou entrada: diretório inexistente, nenhum split, split duplicado, nenhuma imagem suportada, limiar inválido ou relatório dentro do dataset. |
+| `0` | Sem achado novo que reprove, ou baseline gravado com `--write-baseline`. |
+| `1` | Achado novo dentro do critério de `--fail-on`. Sem baseline, qualquer achado reprova por padrão. |
+| `2` | Erro de uso ou entrada: diretório inexistente, split inválido, configuração/baseline inválido, limiar inválido ou saída dentro do dataset. |
 
 Isso permite usar a ferramenta como trava de CI:
 
@@ -106,16 +158,22 @@ python scripts/generate_demo_dataset.py \
   --output examples/synthetic-dataset
 
 dataset-integrity-auditor examples/synthetic-dataset \
+  --config examples/dataset-audit.toml \
   --json examples/demo-report.json \
-  --html examples/demo-report.html
+  --html examples/demo-report.html \
+  --csv examples/demo-report.csv \
+  --write-baseline examples/demo-baseline.json
 ```
 
-O comando de auditoria deve retornar código `1`, porque o dataset de demonstração contém problemas intencionais.
+Sem `--write-baseline`, o comando retorna código `1`, porque o dataset de demonstração contém problemas intencionais. Com `--write-baseline`, ele grava o baseline e retorna `0`.
 
 As imagens sintéticas são geradas localmente e ficam fora do Git. Para recriar o mesmo diretório depois, use `--force`; ele só apaga diretório criado por esse script. Relatórios de demonstração versionados:
 
 - `examples/demo-report.json`
 - `examples/demo-report.html`
+- `examples/demo-report.csv`
+- `examples/demo-baseline.json`
+- `examples/dataset-audit.toml`
 
 ## Saída
 
@@ -129,14 +187,19 @@ O JSON contém, entre outros campos:
 - `exact_duplicate_groups`: grupos com o mesmo SHA-256.
 - `visual_duplicate_groups` e `visual_duplicate_pairs`: grupos e pares por dHash.
 - `leakage`: vazamentos exatos e visuais separados.
-- `findings`: achados normalizados com severidade, tipo, mensagem e caminhos.
+- `findings`: achados com severidade, tipo, mensagem, caminhos, fingerprint e marca de baseline.
+- `baseline`: conhecidos, novos e resolvidos quando um baseline é usado.
 - `images`: inventário com caminho relativo, split, classe, tamanho, SHA-256, dimensões e dHash.
 
 O relatório não grava o caminho absoluto do dataset; `dataset_root` traz só o nome da pasta.
 
 ### HTML
 
-O HTML é um único arquivo, sem JavaScript e sem dependência externa. Ele pode ser aberto localmente ou anexado como artefato de CI.
+O HTML é um único arquivo, sem JavaScript e sem dependência externa. Ele pode ser aberto localmente ou anexado como artefato de CI. Achado conhecido do baseline ganha a marca “Conhecido”, mas continua visível.
+
+### CSV
+
+Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos separados por `;`, fingerprint, marca de baseline e detalhes em JSON. Serve para planilha, filtro rápido e automação que não quer ler o relatório inteiro.
 
 ## Decisões técnicas
 
@@ -145,7 +208,8 @@ O HTML é um único arquivo, sem JavaScript e sem dependência externa. Ele pode
 - **dHash para duplicata visual:** rápido, explicável e suficiente para detectar cópia com leve mudança de brilho/compressão. Não é reconhecimento semântico.
 - **Relatório antes de correção:** a ferramenta aponta; quem decide apagar, mover ou manter é o dono do dataset. Correção automática destruiria evidência e poderia remover exemplo legítimo.
 - **Exit code como contrato:** a CLI foi desenhada para CI, não só para leitura humana.
-- **Somente Pillow como dependência de runtime:** instalação simples e superfície pequena.
+- **Índice por bandas no dHash:** com limiar até 10, o hash é dividido em limiar+1 bandas e só pares com uma banda igual são comparados. Se a distância total cabe no limiar, alguma banda precisa ser igual, então nenhum par válido fica de fora. Hashes repetidos são agrupados antes da comparação.
+- **Pillow como dependência principal:** em Python 3.10, `tomli` entra só para ler TOML; de 3.11 em diante usa a biblioteca padrão.
 
 ## Limites honestos
 
@@ -157,7 +221,8 @@ O HTML é um único arquivo, sem JavaScript e sem dependência externa. Ele pode
 - Em GIF/WebP animado, o dHash usa o quadro que o Pillow entrega ao abrir o arquivo; os outros quadros não são comparados.
 - Grupo visual é transitivo: se A parece com B e B parece com C, os três caem no mesmo grupo, mesmo que A e C estejam acima do limiar entre si. Confira os pares em `visual_duplicate_pairs`.
 - Imagem acima do limite de pixels do Pillow é tratada como ilegível, em vez de ser decodificada sem limite.
-- A comparação visual é quadrática no número de imagens válidas. Para datasets muito grandes, rode por subconjunto ou aumente a máquina; a v1 prioriza clareza e determinismo.
+- Com limiar visual acima de 10, a comparação volta a varrer todos os pares de hashes únicos. Limiar alto também aumenta falso positivo; use com motivo.
+- Se houver milhares de imagens visualmente iguais, a lista de pares do relatório cresce muito, porque cada par é registrado. O agrupamento ajuda a achar os pares, mas não encolhe uma saída que é grande por natureza.
 
 Extensões suportadas: `.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff` e `.webp`.
 

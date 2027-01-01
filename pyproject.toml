@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dataset-integrity-auditor"
-version = "1.0.0"
+version = "2.0.0"
 description = "Auditor local de integridade para datasets de classificação de imagens: corrupção, duplicatas, vazamento entre splits e desbalanceamento."
 readme = "README.md"
 requires-python = ">=3.10"
@@ -18,10 +18,13 @@ classifiers = [
   "Programming Language :: Python :: 3",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
-dependencies = ["Pillow>=10.0"]
+dependencies = [
+  "Pillow>=10.0",
+  "tomli>=2.0; python_version < '3.11'",
+]
 
 [project.optional-dependencies]
-dev = ["mypy>=1.10", "ruff>=0.5"]
+dev = ["mypy>=1.10", "ruff>=0.5", "types-Pillow>=10.0"]
 
 [project.scripts]
 dataset-integrity-auditor = "dataset_integrity_auditor.cli:main"

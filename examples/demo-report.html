@@ -25,6 +25,7 @@ th { background:#eef2f3; }
 .badge { display:inline-block; border-radius:999px; padding:3px 9px; font-size:.78rem; font-weight:700; }
 .badge.critical { background:#fdedec; color:var(--red); }
 .badge.warning { background:#fef9e7; color:var(--amber); }
+.badge.known { background:#eaf2f8; color:#21618c; }
 .paths { margin:10px 0 0; padding-left:20px; color:var(--muted); overflow-wrap:anywhere; }
 .ok { background:#eafaf1; color:var(--green); border:1px solid #a9dfbf; padding:16px; border-radius:16px; }
 pre { background:#17202a; color:#ecf0f1; padding:16px; border-radius:16px; overflow:auto; }
@@ -35,7 +36,7 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
 <main>
   <h1>Dataset Integrity Auditor</h1>
   <p class="lead">Relatório local de integridade do dataset: imagens corrompidas, duplicatas exatas e visuais, vazamento entre splits e desbalanceamento por classe.</p>
-  <p class="meta">Dataset: <code>synthetic-dataset</code><br>Gerado em: 2027-01-01T15:07:32.196348+00:00</p>
+  <p class="meta">Dataset: <code>synthetic-dataset</code><br>Gerado em: 2027-01-01T16:04:55.958561+00:00</p>
 
   <div class="cards"><section class='card'><strong>13</strong><span>Imagens</span></section><section class='card'><strong>12</strong><span>Válidas</span></section><section class='card'><strong>1</strong><span>Corrompidas</span></section><section class='card'><strong>1</strong><span>Vazamentos exatos</span></section><section class='card'><strong>1</strong><span>Vazamentos visuais</span></section><section class='card'><strong>3</strong><span>Achados críticos</span></section><section class='card'><strong>1</strong><span>Alertas</span></section></div>
 
@@ -53,6 +54,22 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
   &quot;phash_algorithm&quot;: &quot;dHash 8x8&quot;,
   &quot;phash_threshold&quot;: 5,
   &quot;imbalance_ratio&quot;: 3.0,
+  &quot;fail_on&quot;: &quot;any&quot;,
+  &quot;jobs&quot;: 4,
+  &quot;rules&quot;: {
+    &quot;corrupt_images&quot;: true,
+    &quot;exact_duplicates&quot;: true,
+    &quot;visual_duplicates&quot;: true,
+    &quot;leakage&quot;: true,
+    &quot;missing_classes&quot;: true,
+    &quot;class_imbalance&quot;: true
+  },
+  &quot;visual_search&quot;: {
+    &quot;strategy&quot;: &quot;banded-index&quot;,
+    &quot;unique_dhashes&quot;: 10,
+    &quot;candidate_hash_pairs_checked&quot;: 15,
+    &quot;total_hash_pairs&quot;: 55
+  },
   &quot;supported_extensions&quot;: [
     &quot;.bmp&quot;,
     &quot;.gif&quot;,

@@ -34,9 +34,12 @@ jobs:
         run: |
           python scripts/generate_demo_dataset.py --output /tmp/dataset-integrity-demo
           set +e
-          dataset-integrity-auditor /tmp/dataset-integrity-demo --json /tmp/demo-report.json --html /tmp/demo-report.html
+          dataset-integrity-auditor /tmp/dataset-integrity-demo --config examples/dataset-audit.toml --json /tmp/demo-report.json --html /tmp/demo-report.html --csv /tmp/demo-report.csv
           code=$?
           set -e
           test "$code" -eq 1
           test -s /tmp/demo-report.json
           test -s /tmp/demo-report.html
+          test -s /tmp/demo-report.csv
+          dataset-integrity-auditor /tmp/dataset-integrity-demo --write-baseline /tmp/baseline.json --no-json --no-html
+          dataset-integrity-auditor /tmp/dataset-integrity-demo --baseline /tmp/baseline.json --no-json --no-html
