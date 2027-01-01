@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 from ._version import __version__
 
@@ -72,6 +72,8 @@ class ImageRecord:
     mode: str | None = None
     format: str | None = None
     dhash: str | None = None
+    exif_orientation: int | None = None
+    orientation_applied: bool = False
 
 
 @dataclass(frozen=True)
@@ -199,12 +201,24 @@ def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageR
         with Image.open(path) as image:
             image_format = image.format
             mode = image.mode
-            width, height = image.size
             image.verify()
-        # verify() invalida o objeto; reabrir para decodificar de verdade e calcular dHash.
+        # verify() invalida o objeto; reabrir para decodificar de verdade.
+        # A orientação EXIF é aplicada antes das dimensões e do dHash: uma
+        # foto de celular girada só no metadado precisa comparar igual à
+        # mesma foto já gravada em pé.
         with Image.open(path) as image:
             image.load()
-            dhash_value = compute_dhash(image)
+            exif = image.getexif()
+            raw_orientation = exif.get(274) if exif else None
+            exif_orientation = (
+                int(raw_orientation)
+                if isinstance(raw_orientation, int) and 1 <= raw_orientation <= 8
+                else None
+            )
+            oriented = ImageOps.exif_transpose(image)
+            orientation_applied = exif_orientation not in (None, 1)
+            width, height = oriented.size
+            dhash_value = compute_dhash(oriented)
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
         return ImageRecord(
             path=relative_path,
@@ -228,6 +242,8 @@ def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageR
         mode=mode,
         format=image_format,
         dhash=f"{dhash_value:016x}",
+        exif_orientation=exif_orientation,
+        orientation_applied=orientation_applied,
     )
 
 
@@ -386,6 +402,56 @@ def serialize_group(group: list[ImageRecord]) -> dict[str, Any]:
     }
 
 
+def serialize_visual_clusters(
+    groups: list[list[ImageRecord]], pairs: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Resume cada grupo visual como cluster legível, sem perder os pares.
+
+    O representante é o medoide: a imagem com menor soma de distâncias para
+    as outras do cluster. Empate resolve pelo caminho, para o relatório ser
+    determinístico.
+    """
+
+    clusters: list[dict[str, Any]] = []
+    for index, group in enumerate(groups, start=1):
+        paths = {record.path for record in group}
+        cluster_pairs = [
+            pair for pair in pairs if pair["left"] in paths and pair["right"] in paths
+        ]
+        distance_sum: dict[str, int] = {record.path: 0 for record in group}
+        for pair in cluster_pairs:
+            distance_sum[pair["left"]] += int(pair["distance"])
+            distance_sum[pair["right"]] += int(pair["distance"])
+        representative = min(
+            group, key=lambda record: (distance_sum[record.path], record.path)
+        )
+        distances = [int(pair["distance"]) for pair in cluster_pairs]
+        base = serialize_group(group)
+        clusters.append(
+            {
+                "id": f"cluster-{index:03d}",
+                **base,
+                "representative": representative.path,
+                "pair_count": len(cluster_pairs),
+                "min_distance": min(distances) if distances else None,
+                "max_distance": max(distances) if distances else None,
+                "mean_distance": (
+                    round(sum(distances) / len(distances), 4) if distances else None
+                ),
+                "members": [
+                    {
+                        "path": record.path,
+                        "split": record.split,
+                        "class_name": record.class_name,
+                        "dhash": record.dhash,
+                    }
+                    for record in group
+                ],
+            }
+        )
+    return clusters
+
+
 DEFAULT_RULES = {
     "corrupt_images": True,
     "exact_duplicates": True,
@@ -393,7 +459,53 @@ DEFAULT_RULES = {
     "leakage": True,
     "missing_classes": True,
     "class_imbalance": True,
+    "split_proportions": True,
 }
+
+
+def validate_expected_split_proportions(
+    expected: dict[str, float] | None,
+    tolerance: float,
+) -> dict[str, float]:
+    if not math.isfinite(tolerance) or not 0 <= tolerance <= 1:
+        raise AuditInputError(
+            "--split-tolerance deve ser um número finito entre 0 e 1."
+        )
+    if expected is None:
+        return {}
+    if not isinstance(expected, dict) or not expected:
+        raise AuditInputError(
+            "Proporções esperadas dos splits devem ser um objeto não vazio."
+        )
+    unknown = sorted(set(expected) - set(CANONICAL_SPLITS))
+    if unknown:
+        raise AuditInputError(
+            "Splits desconhecidos nas proporções esperadas: "
+            + ", ".join(unknown)
+            + ". Use train, val e test."
+        )
+    normalized: dict[str, float] = {}
+    for split in CANONICAL_SPLITS:
+        if split not in expected:
+            continue
+        value = expected[split]
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise AuditInputError(
+                f"Proporção esperada de '{split}' deve ser um número entre 0 e 1."
+            )
+        value = float(value)
+        if not math.isfinite(value) or not 0 <= value <= 1:
+            raise AuditInputError(
+                f"Proporção esperada de '{split}' deve ser um número entre 0 e 1."
+            )
+        normalized[split] = value
+    total = sum(normalized.values())
+    if abs(total - 1.0) > 0.001:
+        raise AuditInputError(
+            "As proporções esperadas dos splits devem somar 1 "
+            f"(soma informada: {total:.4f})."
+        )
+    return normalized
 
 
 def audit_dataset(
@@ -404,6 +516,8 @@ def audit_dataset(
     fail_on: str = "any",
     jobs: int = 1,
     rules: dict[str, bool] | None = None,
+    expected_split_proportions: dict[str, float] | None = None,
+    split_proportion_tolerance: float = 0.05,
 ) -> dict[str, Any]:
     if isinstance(phash_threshold, bool) or not 0 <= phash_threshold <= 64:
         raise AuditInputError("--phash-threshold deve estar entre 0 e 64.")
@@ -413,6 +527,9 @@ def audit_dataset(
         raise AuditInputError("--fail-on deve ser any, critical, warning ou none.")
     if isinstance(jobs, bool) or not isinstance(jobs, int) or not 1 <= jobs <= 32:
         raise AuditInputError("--jobs deve ser um inteiro entre 1 e 32.")
+    expected_proportions = validate_expected_split_proportions(
+        expected_split_proportions, split_proportion_tolerance
+    )
     active_rules = dict(DEFAULT_RULES)
     if rules is not None:
         unknown = sorted(set(rules) - set(DEFAULT_RULES))
@@ -486,6 +603,9 @@ def audit_dataset(
             "classes": counts,
             "imbalance_ratio": round(ratio, 4) if ratio is not None else None,
             "missing_classes": missing_classes,
+            "proportion": None,
+            "expected_proportion": expected_proportions.get(split),
+            "proportion_difference": None,
         }
 
         if missing_classes and active_rules["missing_classes"]:
@@ -519,6 +639,44 @@ def audit_dataset(
     }
     present_overall = [count for count in overall_counts.values() if count > 0]
     overall_ratio = max(present_overall) / min(present_overall) if present_overall else None
+
+    total_valid = len(valid_records)
+    for split, data in split_summaries.items():
+        actual = (data["valid_images"] / total_valid) if total_valid else 0.0
+        data["proportion"] = round(actual, 4)
+        expected = expected_proportions.get(split)
+        if expected is not None:
+            data["proportion_difference"] = round(actual - expected, 4)
+    if expected_proportions and active_rules["split_proportions"]:
+        for split in CANONICAL_SPLITS:
+            if split not in expected_proportions:
+                continue
+            expected = expected_proportions[split]
+            data = split_summaries.get(split)
+            valid_count = int(data["valid_images"]) if data else 0
+            actual = (valid_count / total_valid) if total_valid else 0.0
+            difference = actual - expected
+            if abs(difference) > split_proportion_tolerance:
+                findings.append(
+                    Finding(
+                        severity="warning",
+                        kind="split_proportion_mismatch",
+                        message=(
+                            f"Split {split} tem {actual:.1%} das imagens válidas, "
+                            f"mas o esperado é {expected:.1%} "
+                            f"(tolerância de {split_proportion_tolerance:.1%})."
+                        ),
+                        details={
+                            "split": split,
+                            "expected_proportion": round(expected, 4),
+                            "actual_proportion": round(actual, 4),
+                            "difference": round(difference, 4),
+                            "tolerance": split_proportion_tolerance,
+                            "valid_images": valid_count,
+                            "total_valid_images": total_valid,
+                        },
+                    )
+                )
 
     for record in corrupt_records if active_rules["corrupt_images"] else []:
         findings.append(
@@ -561,8 +719,19 @@ def audit_dataset(
                 )
             )
 
+    visual_clusters = serialize_visual_clusters(visual_groups, visual_pairs)
+    cluster_by_paths = {
+        tuple(cluster["paths"]): cluster for cluster in visual_clusters
+    }
     for group in visual_groups:
         serialized = serialize_group(group)
+        cluster = cluster_by_paths[tuple(serialized["paths"])]
+        cluster_details = {
+            "cluster_id": cluster["id"],
+            "representative": cluster["representative"],
+            "pair_count": cluster["pair_count"],
+            "max_distance": cluster["max_distance"],
+        }
         if serialized["cross_split"] and not active_rules["leakage"]:
             continue
         if not serialized["cross_split"] and not active_rules["visual_duplicates"]:
@@ -577,7 +746,11 @@ def audit_dataset(
                         f"{', '.join(serialized['splits'])}."
                     ),
                     paths=tuple(serialized["paths"]),
-                    details={"splits": serialized["splits"], "threshold": phash_threshold},
+                    details={
+                        "splits": serialized["splits"],
+                        "threshold": phash_threshold,
+                        **cluster_details,
+                    },
                 )
             )
         else:
@@ -587,7 +760,11 @@ def audit_dataset(
                     kind="visual_duplicate",
                     message=f"Duplicata visual provável dentro do split {group[0].split}.",
                     paths=tuple(serialized["paths"]),
-                    details={"split": group[0].split, "threshold": phash_threshold},
+                    details={
+                        "split": group[0].split,
+                        "threshold": phash_threshold,
+                        **cluster_details,
+                    },
                 )
             )
 
@@ -605,6 +782,7 @@ def audit_dataset(
         "overall_imbalance_ratio": round(overall_ratio, 4) if overall_ratio else None,
         "exact_duplicate_groups": len(exact_groups),
         "visual_duplicate_groups": len(visual_groups),
+        "visual_duplicate_clusters": len(visual_clusters),
         "exact_leakage_groups": len(exact_leakage),
         "visual_leakage_groups": len(visual_leakage),
         "critical_findings": sum(1 for finding in findings if finding.severity == "critical"),
@@ -633,7 +811,7 @@ def audit_dataset(
         serialized_findings.append(item)
 
     return {
-        "schema_version": "2.0",
+        "schema_version": "3.0",
         "tool": "Dataset Integrity Auditor",
         "tool_version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -645,6 +823,8 @@ def audit_dataset(
             "fail_on": fail_on,
             "jobs": jobs,
             "rules": active_rules,
+            "expected_split_proportions": expected_proportions,
+            "split_proportion_tolerance": split_proportion_tolerance,
             "visual_search": visual_stats,
             "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
         },
@@ -653,6 +833,7 @@ def audit_dataset(
         "corrupt_images": [asdict(record) for record in corrupt_records],
         "exact_duplicate_groups": [serialize_group(group) for group in exact_groups],
         "visual_duplicate_groups": [serialize_group(group) for group in visual_groups],
+        "visual_duplicate_clusters": visual_clusters,
         "visual_duplicate_pairs": visual_pairs,
         "leakage": {
             "exact": [serialize_group(group) for group in exact_leakage],

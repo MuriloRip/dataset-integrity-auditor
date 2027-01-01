@@ -1,0 +1,204 @@
+{
+  "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+  "version": "2.1.0",
+  "runs": [
+    {
+      "tool": {
+        "driver": {
+          "name": "Dataset Integrity Auditor",
+          "version": "3.0.0",
+          "informationUri": "https://github.com/MuriloRip/dataset-integrity-auditor",
+          "rules": [
+            {
+              "id": "class_imbalance",
+              "name": "ClassImbalance",
+              "shortDescription": {
+                "text": "Desbalanceamento de classes"
+              },
+              "fullDescription": {
+                "text": "Razão entre maior e menor classe acima do limiar."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
+            {
+              "id": "corrupt_image",
+              "name": "CorruptImage",
+              "shortDescription": {
+                "text": "Imagem corrompida ou ilegível"
+              },
+              "fullDescription": {
+                "text": "Arquivo de imagem que não pôde ser decodificado."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "exact_leakage",
+              "name": "ExactLeakage",
+              "shortDescription": {
+                "text": "Vazamento exato entre splits"
+              },
+              "fullDescription": {
+                "text": "Mesma imagem em splits diferentes."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            },
+            {
+              "id": "visual_leakage",
+              "name": "VisualLeakage",
+              "shortDescription": {
+                "text": "Possível vazamento visual entre splits"
+              },
+              "fullDescription": {
+                "text": "Imagens quase idênticas em splits diferentes, por dHash."
+              },
+              "defaultConfiguration": {
+                "level": "error"
+              }
+            }
+          ]
+        }
+      },
+      "results": [
+        {
+          "ruleId": "corrupt_image",
+          "level": "error",
+          "message": {
+            "text": "Imagem corrompida ou ilegível: test/gatos/quebrada.png"
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "test/gatos/quebrada.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "a39e868e824629df3ed505ca26732c2a1c6bc7732bf8d4e0fdae85ea05a49079"
+          },
+          "properties": {
+            "severity": "critical",
+            "paths": [
+              "test/gatos/quebrada.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'"
+            }
+          }
+        },
+        {
+          "ruleId": "exact_leakage",
+          "level": "error",
+          "message": {
+            "text": "Vazamento exato entre splits: a mesma imagem aparece em test, train."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "train/gatos/gato-00.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863"
+          },
+          "properties": {
+            "severity": "critical",
+            "paths": [
+              "train/gatos/gato-00.png",
+              "test/gatos/gato-vazado.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "sha256": "70b920cd544c797cbb3cb1c9a0cb3677ecf6732cd3f9b7f6300e988d7c2ce3e3",
+              "splits": [
+                "test",
+                "train"
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "visual_leakage",
+          "level": "error",
+          "message": {
+            "text": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "validation/cachorros/cachorro-val.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd"
+          },
+          "properties": {
+            "severity": "critical",
+            "paths": [
+              "validation/cachorros/cachorro-val.png",
+              "test/cachorros/cachorro-quase-igual.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "splits": [
+                "test",
+                "val"
+              ],
+              "threshold": 5,
+              "cluster_id": "cluster-001",
+              "representative": "test/cachorros/cachorro-quase-igual.png",
+              "pair_count": 1,
+              "max_distance": 0
+            }
+          }
+        },
+        {
+          "ruleId": "class_imbalance",
+          "level": "warning",
+          "message": {
+            "text": "Split train está desbalanceado: maior/menor classe = 6.00x (limiar 3.00x)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "train/"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "e534f63ed51b5846931b6b4cbbc973ec37b659f0cdda7ae449a27662964e7379"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [],
+            "known_in_baseline": false,
+            "details": {
+              "split": "train",
+              "ratio": 6.0,
+              "classes": {
+                "cachorros": 1,
+                "gatos": 6
+              }
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

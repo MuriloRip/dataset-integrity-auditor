@@ -297,8 +297,8 @@ class CompatibilityTests(unittest.TestCase):
                 "images",
             ):
                 self.assertIn(key, report)
-            self.assertEqual(report["tool_version"], "2.0.0")
-            self.assertEqual(report["schema_version"], "2.0")
+            self.assertEqual(report["tool_version"], "3.0.0")
+            self.assertEqual(report["schema_version"], "3.0")
 
 
 if __name__ == "__main__":

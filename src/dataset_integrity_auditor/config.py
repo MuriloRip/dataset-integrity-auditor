@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .audit import AuditInputError
+from .audit import AuditInputError, validate_expected_split_proportions
 
 RULE_NAMES = (
     "corrupt_images",
@@ -18,6 +18,7 @@ RULE_NAMES = (
     "leakage",
     "missing_classes",
     "class_imbalance",
+    "split_proportions",
 )
 FAIL_ON_VALUES = ("any", "critical", "warning", "none")
 
@@ -31,6 +32,8 @@ class AuditorConfig:
     rules: dict[str, bool] = field(
         default_factory=lambda: {name: True for name in RULE_NAMES}
     )
+    expected_split_proportions: dict[str, float] = field(default_factory=dict)
+    split_proportion_tolerance: float = 0.05
 
 
 def _require_bool(value: Any, name: str) -> bool:
@@ -40,7 +43,15 @@ def _require_bool(value: Any, name: str) -> bool:
 
 
 def validate_config(data: dict[str, Any]) -> AuditorConfig:
-    allowed = {"phash_threshold", "imbalance_ratio", "fail_on", "jobs", "rules"}
+    allowed = {
+        "phash_threshold",
+        "imbalance_ratio",
+        "fail_on",
+        "jobs",
+        "rules",
+        "expected_split_proportions",
+        "split_proportion_tolerance",
+    }
     unknown = sorted(set(data) - allowed)
     if unknown:
         raise AuditInputError(
@@ -84,12 +95,27 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
     for name, value in raw_rules.items():
         rules[name] = _require_bool(value, f"rules.{name}")
 
+    tolerance = data.get("split_proportion_tolerance", 0.05)
+    if isinstance(tolerance, bool) or not isinstance(tolerance, int | float):
+        raise AuditInputError(
+            "Configuração 'split_proportion_tolerance' deve ser um número entre 0 e 1."
+        )
+    raw_expected = data.get("expected_split_proportions")
+    if raw_expected is not None and not isinstance(raw_expected, dict):
+        raise AuditInputError(
+            "Configuração 'expected_split_proportions' deve ser uma tabela/objeto "
+            "com train, val e/ou test."
+        )
+    expected = validate_expected_split_proportions(raw_expected, float(tolerance))
+
     return AuditorConfig(
         phash_threshold=threshold,
         imbalance_ratio=ratio,
         fail_on=fail_on,
         jobs=jobs,
         rules=rules,
+        expected_split_proportions=expected,
+        split_proportion_tolerance=float(tolerance),
     )
 
 

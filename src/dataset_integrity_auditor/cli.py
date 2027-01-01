@@ -13,7 +13,7 @@ from ._version import __version__
 from .audit import AuditInputError, audit_dataset
 from .baseline import apply_baseline, build_baseline, load_baseline
 from .config import FAIL_ON_VALUES, load_config
-from .report import render_csv, render_html
+from .report import render_csv, render_html, render_sarif
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -52,6 +52,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="Também gravar um CSV com uma linha por achado neste caminho.",
     )
     parser.add_argument(
+        "--sarif",
+        type=Path,
+        help="Também gravar um relatório SARIF 2.1.0 neste caminho, para code scanning.",
+    )
+    parser.add_argument(
         "--baseline",
         type=Path,
         help="Baseline JSON de achados conhecidos; só achado novo reprova.",
@@ -81,6 +86,18 @@ def build_parser() -> argparse.ArgumentParser:
         type=int,
         help="Threads para inspecionar imagens (1-32).",
     )
+    parser.add_argument(
+        "--expected-splits",
+        help=(
+            "Proporções esperadas dos splits, ex.: train=0.7,val=0.15,test=0.15. "
+            "Precisam somar 1."
+        ),
+    )
+    parser.add_argument(
+        "--split-tolerance",
+        type=float,
+        help="Tolerância da proporção dos splits, em fração (padrão: 0.05 = 5 pontos).",
+    )
     parser.add_argument("--no-json", action="store_true", help="Não gerar relatório JSON.")
     parser.add_argument("--no-html", action="store_true", help="Não gerar relatório HTML.")
     parser.add_argument(
@@ -102,6 +119,28 @@ def _validate_outputs(dataset: Path, outputs: list[Path]) -> None:
                 "A saída não pode ser gravada dentro do dataset auditado. "
                 "Escolha um caminho fora dele."
             )
+
+
+def parse_expected_splits(raw: str | None) -> dict[str, float] | None:
+    if raw is None:
+        return None
+    expected: dict[str, float] = {}
+    for part in raw.split(","):
+        name, separator, value = part.partition("=")
+        name = name.strip()
+        if not separator or not name:
+            raise AuditInputError(
+                "--expected-splits deve usar o formato train=0.7,val=0.15,test=0.15."
+            )
+        if name in expected:
+            raise AuditInputError(f"Split repetido em --expected-splits: {name}.")
+        try:
+            expected[name] = float(value)
+        except ValueError as exc:
+            raise AuditInputError(
+                f"Proporção inválida em --expected-splits para '{name}': {value!r}."
+            ) from exc
+    return expected
 
 
 def _write_text(path: Path, content: str) -> None:
@@ -133,6 +172,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         outputs.append(args.html)
     if args.csv is not None:
         outputs.append(args.csv)
+    if args.sarif is not None:
+        outputs.append(args.sarif)
     if args.write_baseline is not None:
         outputs.append(args.write_baseline)
 
@@ -153,6 +194,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         )
         fail_on = args.fail_on if args.fail_on is not None else config.fail_on
         jobs = args.jobs if args.jobs is not None else config.jobs
+        expected_splits = parse_expected_splits(args.expected_splits)
+        if expected_splits is None and config.expected_split_proportions:
+            expected_splits = config.expected_split_proportions
+        split_tolerance = (
+            args.split_tolerance
+            if args.split_tolerance is not None
+            else config.split_proportion_tolerance
+        )
 
         report = audit_dataset(
             args.dataset,
@@ -161,6 +210,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             fail_on=fail_on,
             jobs=jobs,
             rules=config.rules,
+            expected_split_proportions=expected_splits,
+            split_proportion_tolerance=split_tolerance,
         )
         baseline = load_baseline(args.baseline) if args.baseline is not None else None
         apply_baseline(report, baseline)
@@ -174,6 +225,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             _write_text(args.html, render_html(report))
         if args.csv is not None:
             _write_text(args.csv, render_csv(report))
+        if args.sarif is not None:
+            _write_text(args.sarif, render_sarif(report))
         if args.write_baseline is not None:
             _write_text(
                 args.write_baseline,
@@ -213,6 +266,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"HTML: {args.html}")
     if args.csv is not None:
         print(f"CSV: {args.csv}")
+    if args.sarif is not None:
+        print(f"SARIF: {args.sarif}")
     if args.write_baseline is not None:
         print(f"Baseline gravado: {args.write_baseline}")
         return 0

@@ -34,12 +34,14 @@ jobs:
         run: |
           python scripts/generate_demo_dataset.py --output /tmp/dataset-integrity-demo
           set +e
-          dataset-integrity-auditor /tmp/dataset-integrity-demo --config examples/dataset-audit.toml --json /tmp/demo-report.json --html /tmp/demo-report.html --csv /tmp/demo-report.csv
+          dataset-integrity-auditor /tmp/dataset-integrity-demo --config examples/dataset-audit.toml --json /tmp/demo-report.json --html /tmp/demo-report.html --csv /tmp/demo-report.csv --sarif /tmp/demo-report.sarif
           code=$?
           set -e
           test "$code" -eq 1
           test -s /tmp/demo-report.json
           test -s /tmp/demo-report.html
           test -s /tmp/demo-report.csv
+          test -s /tmp/demo-report.sarif
+          python -c "import json; sarif=json.load(open('/tmp/demo-report.sarif')); assert sarif['version']=='2.1.0'; assert sarif['runs'][0]['results']"
           dataset-integrity-auditor /tmp/dataset-integrity-demo --write-baseline /tmp/baseline.json --no-json --no-html
           dataset-integrity-auditor /tmp/dataset-integrity-demo --baseline /tmp/baseline.json --no-json --no-html

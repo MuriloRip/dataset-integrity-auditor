@@ -1,4 +1,4 @@
-"""Renderização dos relatórios HTML e CSV."""
+"""Renderização dos relatórios HTML, CSV e SARIF."""
 
 from __future__ import annotations
 
@@ -51,6 +51,14 @@ def render_html(report: dict[str, Any]) -> str:
         )
         ratio = data["imbalance_ratio"]
         ratio_text = f"{ratio:.2f}x" if isinstance(ratio, int | float) else "—"
+        proportion = data.get("proportion")
+        expected = data.get("expected_proportion")
+        if isinstance(proportion, int | float):
+            proportion_text = f"{proportion:.1%}"
+            if isinstance(expected, int | float):
+                proportion_text += f" (esperado {expected:.1%})"
+        else:
+            proportion_text = "—"
         split_rows.append(
             "<tr>"
             f"<td><code>{_esc(split)}</code></td>"
@@ -59,6 +67,7 @@ def render_html(report: dict[str, Any]) -> str:
             f"<td>{_esc(data['corrupt_images'])}</td>"
             f"<td>{_esc(classes)}</td>"
             f"<td>{_esc(ratio_text)}</td>"
+            f"<td>{_esc(proportion_text)}</td>"
             "</tr>"
         )
 
@@ -79,6 +88,35 @@ def render_html(report: dict[str, Any]) -> str:
         findings_html = (
             "<p class='ok'>Nenhum achado. O dataset passou nas verificações configuradas.</p>"
         )
+
+    clusters = report.get("visual_duplicate_clusters", [])
+    if clusters:
+        cluster_blocks = []
+        for cluster in clusters:
+            members = "".join(
+                "<li>"
+                f"<code>{_esc(member['path'])}</code> "
+                f"({_esc(member['split'])} / {_esc(member['class_name'])})"
+                "</li>"
+                for member in cluster["members"]
+            )
+            scope = (
+                "cruza splits: " + ", ".join(cluster["splits"])
+                if cluster["cross_split"]
+                else "dentro de " + ", ".join(cluster["splits"])
+            )
+            cluster_blocks.append(
+                "<article class='finding'>"
+                f"<div><code>{_esc(cluster['id'])}</code> · {_esc(cluster['count'])} imagens · {_esc(scope)}</div>"
+                f"<p>Representante: <code>{_esc(cluster['representative'])}</code> · "
+                f"pares próximos: {_esc(cluster['pair_count'])} · "
+                f"distância dHash mín/máx: {_esc(cluster['min_distance'])}/{_esc(cluster['max_distance'])}</p>"
+                f"<ul class='paths'>{members}</ul>"
+                "</article>"
+            )
+        clusters_html = "".join(cluster_blocks)
+    else:
+        clusters_html = "<p class='ok'>Nenhum cluster de duplicatas visuais no limiar configurado.</p>"
 
     config_json = _esc(json.dumps(report["config"], ensure_ascii=False, indent=2))
 
@@ -126,9 +164,12 @@ footer {{ color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6;
 
   <h2>Splits e classes</h2>
   <table>
-    <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th></tr></thead>
+    <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th><th>Proporção</th></tr></thead>
     <tbody>{"".join(split_rows)}</tbody>
   </table>
+
+  <h2>Clusters de duplicatas visuais</h2>
+  {clusters_html}
 
   <h2>Achados</h2>
   {findings_html}
@@ -184,3 +225,98 @@ def render_csv(report: dict[str, Any]) -> str:
             }
         )
     return output.getvalue()
+
+
+_RULE_TEXT = {
+    "corrupt_image": ("Imagem corrompida ou ilegível", "Arquivo de imagem que não pôde ser decodificado."),
+    "exact_duplicate": ("Duplicata exata", "Mesmo conteúdo byte a byte dentro de um split."),
+    "exact_leakage": ("Vazamento exato entre splits", "Mesma imagem em splits diferentes."),
+    "visual_duplicate": ("Duplicata visual provável", "Imagens quase idênticas dentro de um split, por dHash."),
+    "visual_leakage": ("Possível vazamento visual entre splits", "Imagens quase idênticas em splits diferentes, por dHash."),
+    "missing_class": ("Classe ausente em split", "Split sem imagem válida de uma classe presente no dataset."),
+    "class_imbalance": ("Desbalanceamento de classes", "Razão entre maior e menor classe acima do limiar."),
+    "split_proportion_mismatch": ("Proporção de split fora do esperado", "Participação do split nas imagens válidas fora da tolerância configurada."),
+}
+
+
+def render_sarif(report: dict[str, Any]) -> str:
+    """SARIF 2.1.0 para code scanning (GitHub e afins).
+
+    Um resultado por achado. Achado sem caminho próprio (classe ausente,
+    desbalanceamento, proporção) aponta para o diretório do split; os
+    caminhos completos ficam em properties.
+    """
+
+    findings = report["findings"]
+    kinds = sorted({finding["kind"] for finding in findings})
+    rules = []
+    for kind in kinds:
+        name, description = _RULE_TEXT.get(kind, (kind, kind))
+        rules.append(
+            {
+                "id": kind,
+                "name": "".join(part.capitalize() for part in kind.split("_")),
+                "shortDescription": {"text": name},
+                "fullDescription": {"text": description},
+                "defaultConfiguration": {
+                    "level": "error"
+                    if any(
+                        f["kind"] == kind and f["severity"] == "critical"
+                        for f in findings
+                    )
+                    else "warning"
+                },
+            }
+        )
+
+    results = []
+    for finding in findings:
+        paths = list(finding.get("paths", []))
+        details = finding.get("details", {})
+        if paths:
+            uri = paths[0]
+        elif details.get("split"):
+            uri = f"{details['split']}/"
+        else:
+            uri = "."
+        result: dict[str, Any] = {
+            "ruleId": finding["kind"],
+            "level": "error" if finding["severity"] == "critical" else "warning",
+            "message": {"text": finding["message"]},
+            "locations": [
+                {
+                    "physicalLocation": {
+                        "artifactLocation": {"uri": uri},
+                    }
+                }
+            ],
+            "partialFingerprints": {
+                "datasetIntegrityAuditor/v1": finding.get("fingerprint", "")
+            },
+            "properties": {
+                "severity": finding["severity"],
+                "paths": paths,
+                "known_in_baseline": bool(finding.get("known_in_baseline", False)),
+                "details": details,
+            },
+        }
+        results.append(result)
+
+    sarif = {
+        "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
+        "version": "2.1.0",
+        "runs": [
+            {
+                "tool": {
+                    "driver": {
+                        "name": "Dataset Integrity Auditor",
+                        "version": report.get("tool_version", ""),
+                        "informationUri": "https://github.com/MuriloRip/dataset-integrity-auditor",
+                        "rules": rules,
+                    }
+                },
+                "results": results,
+            }
+        ],
+    }
+    return json.dumps(sarif, ensure_ascii=False, indent=2, allow_nan=False) + "\n"

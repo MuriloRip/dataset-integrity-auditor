@@ -36,15 +36,18 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
 <main>
   <h1>Dataset Integrity Auditor</h1>
   <p class="lead">Relatório local de integridade do dataset: imagens corrompidas, duplicatas exatas e visuais, vazamento entre splits e desbalanceamento por classe.</p>
-  <p class="meta">Dataset: <code>synthetic-dataset</code><br>Gerado em: 2027-01-01T16:04:55.958561+00:00</p>
+  <p class="meta">Dataset: <code>synthetic-dataset</code><br>Gerado em: 2027-01-01T16:20:25.872239+00:00</p>
 
   <div class="cards"><section class='card'><strong>13</strong><span>Imagens</span></section><section class='card'><strong>12</strong><span>Válidas</span></section><section class='card'><strong>1</strong><span>Corrompidas</span></section><section class='card'><strong>1</strong><span>Vazamentos exatos</span></section><section class='card'><strong>1</strong><span>Vazamentos visuais</span></section><section class='card'><strong>3</strong><span>Achados críticos</span></section><section class='card'><strong>1</strong><span>Alertas</span></section></div>
 
   <h2>Splits e classes</h2>
   <table>
-    <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th></tr></thead>
-    <tbody><tr><td><code>train</code></td><td>7</td><td>7</td><td>0</td><td>cachorros: 1, gatos: 6</td><td>6.00x</td></tr><tr><td><code>val</code></td><td>2</td><td>2</td><td>0</td><td>cachorros: 1, gatos: 1</td><td>1.00x</td></tr><tr><td><code>test</code></td><td>4</td><td>3</td><td>1</td><td>cachorros: 2, gatos: 1</td><td>2.00x</td></tr></tbody>
+    <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th><th>Proporção</th></tr></thead>
+    <tbody><tr><td><code>train</code></td><td>7</td><td>7</td><td>0</td><td>cachorros: 1, gatos: 6</td><td>6.00x</td><td>58.3% (esperado 60.0%)</td></tr><tr><td><code>val</code></td><td>2</td><td>2</td><td>0</td><td>cachorros: 1, gatos: 1</td><td>1.00x</td><td>16.7% (esperado 20.0%)</td></tr><tr><td><code>test</code></td><td>4</td><td>3</td><td>1</td><td>cachorros: 2, gatos: 1</td><td>2.00x</td><td>25.0% (esperado 20.0%)</td></tr></tbody>
   </table>
+
+  <h2>Clusters de duplicatas visuais</h2>
+  <article class='finding'><div><code>cluster-001</code> · 2 imagens · cruza splits: test, val</div><p>Representante: <code>test/cachorros/cachorro-quase-igual.png</code> · pares próximos: 1 · distância dHash mín/máx: 0/0</p><ul class='paths'><li><code>validation/cachorros/cachorro-val.png</code> (val / cachorros)</li><li><code>test/cachorros/cachorro-quase-igual.png</code> (test / cachorros)</li></ul></article>
 
   <h2>Achados</h2>
   <article class='finding'><div><span class="badge critical">Crítico</span> <code>corrupt_image</code></div><p>Imagem corrompida ou ilegível: test/gatos/quebrada.png</p><ul class='paths'><li><code>test/gatos/quebrada.png</code></li></ul></article><article class='finding'><div><span class="badge critical">Crítico</span> <code>exact_leakage</code></div><p>Vazamento exato entre splits: a mesma imagem aparece em test, train.</p><ul class='paths'><li><code>train/gatos/gato-00.png</code></li><li><code>test/gatos/gato-vazado.png</code></li></ul></article><article class='finding'><div><span class="badge critical">Crítico</span> <code>visual_leakage</code></div><p>Possível vazamento visual entre splits: imagens quase idênticas em test, val.</p><ul class='paths'><li><code>validation/cachorros/cachorro-val.png</code></li><li><code>test/cachorros/cachorro-quase-igual.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>class_imbalance</code></div><p>Split train está desbalanceado: maior/menor classe = 6.00x (limiar 3.00x).</p></article>
@@ -62,8 +65,15 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
     &quot;visual_duplicates&quot;: true,
     &quot;leakage&quot;: true,
     &quot;missing_classes&quot;: true,
-    &quot;class_imbalance&quot;: true
+    &quot;class_imbalance&quot;: true,
+    &quot;split_proportions&quot;: true
   },
+  &quot;expected_split_proportions&quot;: {
+    &quot;train&quot;: 0.6,
+    &quot;val&quot;: 0.2,
+    &quot;test&quot;: 0.2
+  },
+  &quot;split_proportion_tolerance&quot;: 0.1,
   &quot;visual_search&quot;: {
     &quot;strategy&quot;: &quot;banded-index&quot;,
     &quot;unique_dhashes&quot;: 10,

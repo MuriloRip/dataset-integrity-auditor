@@ -1,8 +1,18 @@
 {
   "schema_version": "1.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "2.0.0",
+  "tool_version": "3.0.0",
   "findings": [
+    {
+      "fingerprint": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd",
+      "severity": "critical",
+      "kind": "visual_leakage",
+      "paths": [
+        "validation/cachorros/cachorro-val.png",
+        "test/cachorros/cachorro-quase-igual.png"
+      ],
+      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
+    },
     {
       "fingerprint": "999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863",
       "severity": "critical",
@@ -21,16 +31,6 @@
         "test/gatos/quebrada.png"
       ],
       "message": "Imagem corrompida ou ilegível: test/gatos/quebrada.png"
-    },
-    {
-      "fingerprint": "e4c5060c5809ea2286e86b2cb35a32d40c90d336b5f244df98609a91e34bbd98",
-      "severity": "critical",
-      "kind": "visual_leakage",
-      "paths": [
-        "validation/cachorros/cachorro-val.png",
-        "test/cachorros/cachorro-quase-igual.png"
-      ],
-      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
     },
     {
       "fingerprint": "e534f63ed51b5846931b6b4cbbc973ec37b659f0cdda7ae449a27662964e7379",

@@ -29,13 +29,16 @@ A primeira pasta dentro do split é o nome da classe; subpastas mais profundas c
 
 - Imagens corrompidas ou ilegíveis.
 - Duplicatas exatas por SHA-256.
-- Duplicatas visuais prováveis por dHash, com limiar configurável.
+- Duplicatas visuais prováveis por dHash, com limiar configurável e orientação EXIF aplicada antes do hash.
 - Vazamento exato ou visual entre splits diferentes.
 - Contagem de imagens por split e por classe.
 - Desbalanceamento por classe e classe ausente em split.
+- Proporção dos splits fora do esperado, quando configurada.
+- Clusters de duplicatas visuais com representante e distâncias, para revisar grupo grande sem ler par por par.
 - Relatório JSON estruturado para automação.
 - Relatório HTML autocontido para leitura humana.
 - CSV opcional, uma linha por achado.
+- SARIF 2.1.0 opcional, para code scanning.
 - Configuração opcional em TOML ou JSON.
 - Baseline de achados conhecidos para CI falhar só no que é novo.
 - Código de saída pronto para CI.
@@ -80,6 +83,9 @@ dataset-integrity-auditor ./dataset --phash-threshold 5 --imbalance-ratio 3.0
 - `--phash-threshold`: distância máxima de Hamming do dHash para considerar duplicata visual. Padrão: `5`. Menor é mais conservador; maior encontra mais parecidas e pode gerar falso positivo.
 - `--imbalance-ratio`: razão entre a maior e a menor classe; gera alerta quando a razão atinge ou passa esse valor. Padrão: `3.0`.
 - `--csv caminho`: também grava CSV com uma linha por achado.
+- `--sarif caminho`: também grava SARIF 2.1.0, para subir no code scanning do GitHub ou ferramenta equivalente.
+- `--expected-splits train=0.7,val=0.15,test=0.15`: proporção esperada de imagens válidas por split. Precisa somar 1. Sem isso, a proporção não é checada.
+- `--split-tolerance 0.05`: tolerância da proporção em fração; `0.05` são 5 pontos percentuais. Padrão: `0.05`.
 - `--config caminho`: lê limiares e regras de um arquivo TOML ou JSON.
 - `--baseline caminho`: usa um baseline de achados conhecidos.
 - `--write-baseline caminho`: grava os achados atuais como baseline e sai com código `0`.
@@ -97,6 +103,12 @@ phash_threshold = 5
 imbalance_ratio = 3.0
 fail_on = "any"
 jobs = 4
+split_proportion_tolerance = 0.05
+
+[expected_split_proportions]
+train = 0.7
+val = 0.15
+test = 0.15
 
 [rules]
 corrupt_images = true
@@ -105,6 +117,7 @@ visual_duplicates = true
 leakage = true
 missing_classes = true
 class_imbalance = true
+split_proportions = true
 ```
 
 Uso:
@@ -113,7 +126,7 @@ Uso:
 dataset-integrity-auditor ./dataset --config dataset-audit.toml
 ```
 
-A precedência é simples: **CLI > arquivo de configuração > padrão**. Chave desconhecida, tipo errado, limiar fora da faixa e regra desconhecida são erro de entrada, código `2`. Desligar uma regra tira aquele tipo de achado do relatório e do código de saída; as contagens estruturais continuam no JSON.
+A precedência é simples: **CLI > arquivo de configuração > padrão**. A proporção de cada split é calculada sobre as imagens válidas; split esperado que não existe conta como 0% e gera alerta se passar da tolerância. Chave desconhecida, tipo errado, limiar fora da faixa e regra desconhecida são erro de entrada, código `2`. Desligar uma regra tira aquele tipo de achado do relatório e do código de saída; as contagens estruturais continuam no JSON.
 
 ### Baseline para CI
 
@@ -162,6 +175,7 @@ dataset-integrity-auditor examples/synthetic-dataset \
   --json examples/demo-report.json \
   --html examples/demo-report.html \
   --csv examples/demo-report.csv \
+  --sarif examples/demo-report.sarif \
   --write-baseline examples/demo-baseline.json
 ```
 
@@ -172,6 +186,7 @@ As imagens sintéticas são geradas localmente e ficam fora do Git. Para recriar
 - `examples/demo-report.json`
 - `examples/demo-report.html`
 - `examples/demo-report.csv`
+- `examples/demo-report.sarif`
 - `examples/demo-baseline.json`
 - `examples/dataset-audit.toml`
 
@@ -186,6 +201,8 @@ O JSON contém, entre outros campos:
 - `corrupt_images`: arquivos ilegíveis e erro encontrado.
 - `exact_duplicate_groups`: grupos com o mesmo SHA-256.
 - `visual_duplicate_groups` e `visual_duplicate_pairs`: grupos e pares por dHash.
+- `visual_duplicate_clusters`: os mesmos grupos resumidos com representante, membros, pares e distâncias.
+- `splits`: também traz `proportion`, `expected_proportion` e `proportion_difference`.
 - `leakage`: vazamentos exatos e visuais separados.
 - `findings`: achados com severidade, tipo, mensagem, caminhos, fingerprint e marca de baseline.
 - `baseline`: conhecidos, novos e resolvidos quando um baseline é usado.
@@ -197,6 +214,10 @@ O relatório não grava o caminho absoluto do dataset; `dataset_root` traz só o
 
 O HTML é um único arquivo, sem JavaScript e sem dependência externa. Ele pode ser aberto localmente ou anexado como artefato de CI. Achado conhecido do baseline ganha a marca “Conhecido”, mas continua visível.
 
+### SARIF
+
+Com `--sarif`, cada achado vira um resultado SARIF 2.1.0 com regra própria, nível `error` para crítico e `warning` para alerta, localização no primeiro caminho do achado e fingerprint estável em `partialFingerprints`. Achado sem caminho próprio, como proporção de split, aponta para o diretório do split e leva os detalhes em `properties`.
+
 ### CSV
 
 Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos separados por `;`, fingerprint, marca de baseline e detalhes em JSON. Serve para planilha, filtro rápido e automação que não quer ler o relatório inteiro.
@@ -206,6 +227,7 @@ Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos
 - **Local por padrão:** nenhuma imagem sai da máquina. Isso importa porque dataset costuma conter dado sensível ou licenciado.
 - **SHA-256 para duplicata exata:** prova byte a byte, sem ambiguidade.
 - **dHash para duplicata visual:** rápido, explicável e suficiente para detectar cópia com leve mudança de brilho/compressão. Não é reconhecimento semântico.
+- **EXIF antes do hash:** foto de celular costuma vir girada só no metadado. A orientação é aplicada antes de medir e hashear, senão a mesma foto em pé e deitada pareceria duas imagens diferentes.
 - **Relatório antes de correção:** a ferramenta aponta; quem decide apagar, mover ou manter é o dono do dataset. Correção automática destruiria evidência e poderia remover exemplo legítimo.
 - **Exit code como contrato:** a CLI foi desenhada para CI, não só para leitura humana.
 - **Índice por bandas no dHash:** com limiar até 10, o hash é dividido em limiar+1 bandas e só pares com uma banda igual são comparados. Se a distância total cabe no limiar, alguma banda precisa ser igual, então nenhum par válido fica de fora. Hashes repetidos são agrupados antes da comparação.
@@ -214,7 +236,7 @@ Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos
 ## Limites honestos
 
 - dHash pode gerar falso positivo em imagens muito parecidas por natureza, como fundo branco, documentos ou objetos padronizados.
-- dHash pode não detectar recorte forte, rotação, espelhamento agressivo, colagem ou mudança semântica.
+- dHash pode não detectar recorte forte, rotação gravada nos pixels, espelhamento agressivo, colagem ou mudança semântica. Rotação só no EXIF é corrigida antes do hash.
 - A ferramenta não verifica se o rótulo está correto. Uma imagem de cachorro dentro de `gatos/` continua sendo problema humano ou de outro validador.
 - A ferramenta não prova ausência total de vazamento; ela prova os vazamentos detectáveis por hash exato e dHash no limiar escolhido.
 - Arquivos dentro dos splits fora das extensões suportadas são ignorados e contados em `summary.ignored_files`. Arquivos soltos na raiz do dataset não entram na auditoria.

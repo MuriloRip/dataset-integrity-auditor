@@ -3,6 +3,20 @@
 Todas as mudanças relevantes deste projeto serão registradas aqui.
 O formato segue, de forma simplificada, o Keep a Changelog e o versionamento semântico.
 
+## [3.0.0] - 2027-01-01
+
+### Adicionado
+
+- Orientação EXIF aplicada antes das dimensões e do dHash: foto girada só no metadado compara igual à mesma foto em pé. O inventário registra `exif_orientation` e `orientation_applied`.
+- Clusters de duplicatas visuais legíveis no JSON e no HTML, com representante (medoide), membros por split/classe, número de pares e distâncias mínima/máxima/média. `visual_duplicate_groups` continua existindo.
+- Relatório SARIF 2.1.0 opcional com `--sarif`, para code scanning, com regra por tipo de achado e fingerprint estável.
+- Checagem opcional de proporção dos splits: `expected_split_proportions` e `split_proportion_tolerance` na configuração, ou `--expected-splits train=0.7,val=0.15,test=0.15` e `--split-tolerance` na CLI. A proporção usa imagens válidas e a regra pode ser desligada com `rules.split_proportions = false`.
+
+### Alterado
+
+- Schema do relatório JSON atualizado para `3.0`, mantendo os campos principais das versões anteriores.
+- Achados de duplicata/vazamento visual passam a trazer `cluster_id`, representante, pares e distância máxima nos detalhes.
+
 ## [2.0.0] - 2027-01-01
 
 ### Adicionado
