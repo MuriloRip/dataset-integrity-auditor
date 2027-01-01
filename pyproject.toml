@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dataset-integrity-auditor"
+version = "1.0.0"
+description = "Auditor local de integridade para datasets de classificação de imagens: corrupção, duplicatas, vazamento entre splits e desbalanceamento."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Murilo Fonseca" }]
+keywords = ["dataset", "machine-learning", "data-quality", "image-classification", "leakage"]
+classifiers = [
+  "Development Status :: 5 - Production/Stable",
+  "Environment :: Console",
+  "Intended Audience :: Developers",
+  "Programming Language :: Python :: 3",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+dependencies = ["Pillow>=10.0"]
+
+[project.optional-dependencies]
+dev = ["mypy>=1.10", "ruff>=0.5"]
+
+[project.scripts]
+dataset-integrity-auditor = "dataset_integrity_auditor.cli:main"
+
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
+
+# O template HTML/CSS autocontido tem linhas longas por legibilidade do relatório gerado.
+[tool.ruff.lint.per-file-ignores]
+"src/dataset_integrity_auditor/report.py" = ["E501"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+packages = ["dataset_integrity_auditor"]

@@ -1,0 +1,141 @@
+"""Renderização do relatório HTML autocontido."""
+
+from __future__ import annotations
+
+import html
+import json
+from typing import Any
+
+
+def _esc(value: Any) -> str:
+    return html.escape(str(value), quote=True)
+
+
+def _badge(severity: str) -> str:
+    label = "Crítico" if severity == "critical" else "Alerta"
+    return f'<span class="badge {severity}">{label}</span>'
+
+
+def _path_list(paths: list[str]) -> str:
+    if not paths:
+        return ""
+    items = "".join(f"<li><code>{_esc(path)}</code></li>" for path in paths)
+    return f"<ul class='paths'>{items}</ul>"
+
+
+def render_html(report: dict[str, Any]) -> str:
+    summary = report["summary"]
+    findings = report["findings"]
+    splits = report["splits"]
+
+    cards = [
+        ("Imagens", summary["total_images"]),
+        ("Válidas", summary["valid_images"]),
+        ("Corrompidas", summary["corrupt_images"]),
+        ("Vazamentos exatos", summary["exact_leakage_groups"]),
+        ("Vazamentos visuais", summary["visual_leakage_groups"]),
+        ("Achados críticos", summary["critical_findings"]),
+        ("Alertas", summary["warning_findings"]),
+    ]
+    cards_html = "".join(
+        f"<section class='card'><strong>{_esc(value)}</strong><span>{_esc(label)}</span></section>"
+        for label, value in cards
+    )
+
+    split_rows = []
+    for split, data in splits.items():
+        classes = ", ".join(
+            f"{class_name}: {count}" for class_name, count in data["classes"].items()
+        )
+        ratio = data["imbalance_ratio"]
+        ratio_text = f"{ratio:.2f}x" if isinstance(ratio, int | float) else "—"
+        split_rows.append(
+            "<tr>"
+            f"<td><code>{_esc(split)}</code></td>"
+            f"<td>{_esc(data['total_images'])}</td>"
+            f"<td>{_esc(data['valid_images'])}</td>"
+            f"<td>{_esc(data['corrupt_images'])}</td>"
+            f"<td>{_esc(classes)}</td>"
+            f"<td>{_esc(ratio_text)}</td>"
+            "</tr>"
+        )
+
+    if findings:
+        finding_rows = []
+        for finding in findings:
+            finding_rows.append(
+                "<article class='finding'>"
+                f"<div>{_badge(finding['severity'])} <code>{_esc(finding['kind'])}</code></div>"
+                f"<p>{_esc(finding['message'])}</p>"
+                f"{_path_list(finding['paths'])}"
+                "</article>"
+            )
+        findings_html = "".join(finding_rows)
+    else:
+        findings_html = (
+            "<p class='ok'>Nenhum achado. O dataset passou nas verificações configuradas.</p>"
+        )
+
+    config_json = _esc(json.dumps(report["config"], ensure_ascii=False, indent=2))
+
+    return f"""<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dataset Integrity Auditor — relatório</title>
+<style>
+:root {{ color-scheme: light; --ink:#17202a; --muted:#5d6d7e; --line:#d5dbdb; --red:#b03a2e; --amber:#9a6b00; --green:#1e8449; --bg:#f7f9fa; }}
+* {{ box-sizing: border-box; }}
+body {{ margin:0; font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; color:var(--ink); background:var(--bg); }}
+main {{ max-width:1120px; margin:0 auto; padding:40px 24px 64px; }}
+h1 {{ margin:0 0 8px; font-size:clamp(2rem, 5vw, 3.4rem); letter-spacing:-.04em; }}
+h2 {{ margin-top:36px; }}
+.lead {{ color:var(--muted); max-width:780px; line-height:1.6; }}
+.meta {{ color:var(--muted); font-size:.92rem; overflow-wrap:anywhere; }}
+.cards {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px; margin:28px 0; }}
+.card {{ background:white; border:1px solid var(--line); border-radius:16px; padding:18px; }}
+.card strong {{ display:block; font-size:2rem; line-height:1; }}
+.card span {{ color:var(--muted); font-size:.9rem; }}
+table {{ width:100%; border-collapse:collapse; background:white; border:1px solid var(--line); border-radius:16px; overflow:hidden; }}
+th, td {{ text-align:left; padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:top; }}
+th {{ background:#eef2f3; }}
+.finding {{ background:white; border:1px solid var(--line); border-radius:16px; padding:16px 18px; margin:12px 0; }}
+.finding p {{ margin:10px 0 0; line-height:1.5; }}
+.badge {{ display:inline-block; border-radius:999px; padding:3px 9px; font-size:.78rem; font-weight:700; }}
+.badge.critical {{ background:#fdedec; color:var(--red); }}
+.badge.warning {{ background:#fef9e7; color:var(--amber); }}
+.paths {{ margin:10px 0 0; padding-left:20px; color:var(--muted); overflow-wrap:anywhere; }}
+.ok {{ background:#eafaf1; color:var(--green); border:1px solid #a9dfbf; padding:16px; border-radius:16px; }}
+pre {{ background:#17202a; color:#ecf0f1; padding:16px; border-radius:16px; overflow:auto; }}
+footer {{ color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; }}
+</style>
+</head>
+<body>
+<main>
+  <h1>Dataset Integrity Auditor</h1>
+  <p class="lead">Relatório local de integridade do dataset: imagens corrompidas, duplicatas exatas e visuais, vazamento entre splits e desbalanceamento por classe.</p>
+  <p class="meta">Dataset: <code>{_esc(report["dataset_root"])}</code><br>Gerado em: {_esc(report["generated_at"])}</p>
+
+  <div class="cards">{cards_html}</div>
+
+  <h2>Splits e classes</h2>
+  <table>
+    <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th></tr></thead>
+    <tbody>{"".join(split_rows)}</tbody>
+  </table>
+
+  <h2>Achados</h2>
+  {findings_html}
+
+  <h2>Configuração</h2>
+  <pre>{config_json}</pre>
+
+  <footer>
+    Duplicata visual usa dHash e é probabilística: imagens parecidas podem ser legítimas, e recortes/rotação fortes podem escapar.
+    Este relatório não prova que o dataset está semanticamente correto; ele verifica integridade estrutural e vazamento detectável por hash.
+  </footer>
+</main>
+</body>
+</html>
+"""

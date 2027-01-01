@@ -1,0 +1,17 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+build/
+dist/
+*.egg-info/
+.coverage
+htmlcov/
+.DS_Store
+# Gerados localmente; o script recria o dataset e a CLI recria os relatórios.
+examples/synthetic-dataset/
+dataset-audit.json
+dataset-audit.html

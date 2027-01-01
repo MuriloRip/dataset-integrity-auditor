@@ -1,0 +1,6 @@
+include README.md CHANGELOG.md CONTRIBUTING.md SECURITY.md LICENSE pyproject.toml
+recursive-include examples *.html *.json
+recursive-include scripts *.py
+recursive-include tests *.py
+global-exclude *.py[cod]
+prune examples/synthetic-dataset

@@ -1,0 +1,415 @@
+{
+  "schema_version": "1.0",
+  "tool": "Dataset Integrity Auditor",
+  "tool_version": "1.0.0",
+  "generated_at": "2027-01-01T15:07:32.196348+00:00",
+  "dataset_root": "synthetic-dataset",
+  "config": {
+    "phash_algorithm": "dHash 8x8",
+    "phash_threshold": 5,
+    "imbalance_ratio": 3.0,
+    "supported_extensions": [
+      ".bmp",
+      ".gif",
+      ".jpeg",
+      ".jpg",
+      ".png",
+      ".tif",
+      ".tiff",
+      ".webp"
+    ]
+  },
+  "summary": {
+    "total_images": 13,
+    "valid_images": 12,
+    "corrupt_images": 1,
+    "ignored_files": 0,
+    "classes": {
+      "cachorros": 4,
+      "gatos": 8
+    },
+    "overall_imbalance_ratio": 2.0,
+    "exact_duplicate_groups": 1,
+    "visual_duplicate_groups": 1,
+    "exact_leakage_groups": 1,
+    "visual_leakage_groups": 1,
+    "critical_findings": 3,
+    "warning_findings": 1,
+    "total_findings": 4
+  },
+  "splits": {
+    "train": {
+      "directory": "train",
+      "total_images": 7,
+      "valid_images": 7,
+      "corrupt_images": 0,
+      "classes": {
+        "cachorros": 1,
+        "gatos": 6
+      },
+      "imbalance_ratio": 6.0,
+      "missing_classes": []
+    },
+    "val": {
+      "directory": "validation",
+      "total_images": 2,
+      "valid_images": 2,
+      "corrupt_images": 0,
+      "classes": {
+        "cachorros": 1,
+        "gatos": 1
+      },
+      "imbalance_ratio": 1.0,
+      "missing_classes": []
+    },
+    "test": {
+      "directory": "test",
+      "total_images": 4,
+      "valid_images": 3,
+      "corrupt_images": 1,
+      "classes": {
+        "cachorros": 2,
+        "gatos": 1
+      },
+      "imbalance_ratio": 2.0,
+      "missing_classes": []
+    }
+  },
+  "corrupt_images": [
+    {
+      "path": "test/gatos/quebrada.png",
+      "split": "test",
+      "class_name": "gatos",
+      "size_bytes": 32,
+      "sha256": "8041e6d7794e37246f8b80747c86ff7b5e004807e4594ad563b4363e6726d571",
+      "valid": false,
+      "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'",
+      "width": null,
+      "height": null,
+      "mode": null,
+      "format": null,
+      "dhash": null
+    }
+  ],
+  "exact_duplicate_groups": [
+    {
+      "paths": [
+        "train/gatos/gato-00.png",
+        "test/gatos/gato-vazado.png"
+      ],
+      "splits": [
+        "test",
+        "train"
+      ],
+      "classes": [
+        "gatos"
+      ],
+      "cross_split": true,
+      "count": 2
+    }
+  ],
+  "visual_duplicate_groups": [
+    {
+      "paths": [
+        "validation/cachorros/cachorro-val.png",
+        "test/cachorros/cachorro-quase-igual.png"
+      ],
+      "splits": [
+        "test",
+        "val"
+      ],
+      "classes": [
+        "cachorros"
+      ],
+      "cross_split": true,
+      "count": 2
+    }
+  ],
+  "visual_duplicate_pairs": [
+    {
+      "left": "validation/cachorros/cachorro-val.png",
+      "right": "test/cachorros/cachorro-quase-igual.png",
+      "distance": 0,
+      "cross_split": true
+    }
+  ],
+  "leakage": {
+    "exact": [
+      {
+        "paths": [
+          "train/gatos/gato-00.png",
+          "test/gatos/gato-vazado.png"
+        ],
+        "splits": [
+          "test",
+          "train"
+        ],
+        "classes": [
+          "gatos"
+        ],
+        "cross_split": true,
+        "count": 2
+      }
+    ],
+    "visual": [
+      {
+        "paths": [
+          "validation/cachorros/cachorro-val.png",
+          "test/cachorros/cachorro-quase-igual.png"
+        ],
+        "splits": [
+          "test",
+          "val"
+        ],
+        "classes": [
+          "cachorros"
+        ],
+        "cross_split": true,
+        "count": 2
+      }
+    ]
+  },
+  "findings": [
+    {
+      "severity": "critical",
+      "kind": "corrupt_image",
+      "message": "Imagem corrompida ou ilegível: test/gatos/quebrada.png",
+      "paths": [
+        "test/gatos/quebrada.png"
+      ],
+      "details": {
+        "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'"
+      }
+    },
+    {
+      "severity": "critical",
+      "kind": "exact_leakage",
+      "message": "Vazamento exato entre splits: a mesma imagem aparece em test, train.",
+      "paths": [
+        "train/gatos/gato-00.png",
+        "test/gatos/gato-vazado.png"
+      ],
+      "details": {
+        "sha256": "70b920cd544c797cbb3cb1c9a0cb3677ecf6732cd3f9b7f6300e988d7c2ce3e3",
+        "splits": [
+          "test",
+          "train"
+        ]
+      }
+    },
+    {
+      "severity": "critical",
+      "kind": "visual_leakage",
+      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val.",
+      "paths": [
+        "validation/cachorros/cachorro-val.png",
+        "test/cachorros/cachorro-quase-igual.png"
+      ],
+      "details": {
+        "splits": [
+          "test",
+          "val"
+        ],
+        "threshold": 5
+      }
+    },
+    {
+      "severity": "warning",
+      "kind": "class_imbalance",
+      "message": "Split train está desbalanceado: maior/menor classe = 6.00x (limiar 3.00x).",
+      "paths": [],
+      "details": {
+        "split": "train",
+        "ratio": 6.0,
+        "classes": {
+          "cachorros": 1,
+          "gatos": 6
+        }
+      }
+    }
+  ],
+  "images": [
+    {
+      "path": "train/cachorros/cachorro-00.png",
+      "split": "train",
+      "class_name": "cachorros",
+      "size_bytes": 660,
+      "sha256": "b21716c2430c9d1465c82540e335723459c08de04ec5f512c9b1566accd83561",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "136387637b1c056d"
+    },
+    {
+      "path": "train/gatos/gato-00.png",
+      "split": "train",
+      "class_name": "gatos",
+      "size_bytes": 634,
+      "sha256": "70b920cd544c797cbb3cb1c9a0cb3677ecf6732cd3f9b7f6300e988d7c2ce3e3",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "9a1a391e87217925"
+    },
+    {
+      "path": "train/gatos/gato-01.png",
+      "split": "train",
+      "class_name": "gatos",
+      "size_bytes": 656,
+      "sha256": "c01f320b5b55d7d58432ccccca433eef6fe5e8957047e4ade1c17ccd7a295738",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "929c8e8d9e476169"
+    },
+    {
+      "path": "train/gatos/gato-02.png",
+      "split": "train",
+      "class_name": "gatos",
+      "size_bytes": 647,
+      "sha256": "c6f08cf94a2cd2fbcc5bb81ac3bf9a78b6daf9f7c8343042de511ed241c0bfaa",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "6c723c0fc3474333"
+    },
+    {
+      "path": "train/gatos/gato-03.png",
+      "split": "train",
+      "class_name": "gatos",
+      "size_bytes": 651,
+      "sha256": "c2b90c12617af47dc45c651e063de8888ba5810305a6c827636989771eab3265",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "13a3313d0e43754d"
+    },
+    {
+      "path": "train/gatos/gato-04.png",
+      "split": "train",
+      "class_name": "gatos",
+      "size_bytes": 664,
+      "sha256": "17248893aa57a425b33755c9a4b97fbdcf5535284c8a2a7765a0b5398b9a6cca",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "626969391c074113"
+    },
+    {
+      "path": "train/gatos/gato-05.png",
+      "split": "train",
+      "class_name": "gatos",
+      "size_bytes": 672,
+      "sha256": "3a506db7f0c2737b108ddfe1437e1e0aa62ba92463dd5af14e7ab3c5c43aa322",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "1373733c7a1d056d"
+    },
+    {
+      "path": "validation/cachorros/cachorro-val.png",
+      "split": "val",
+      "class_name": "cachorros",
+      "size_bytes": 710,
+      "sha256": "0545a5bc84535996be87c119ab60857b28407bc9f66158243524fab35c64ce7c",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "03239163733d0d4d"
+    },
+    {
+      "path": "validation/gatos/gato-val.png",
+      "split": "val",
+      "class_name": "gatos",
+      "size_bytes": 682,
+      "sha256": "51ecc811292910a3640a0d58953def309a834888066b418652cb360ca88ae2b1",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "75a667733b0f4333"
+    },
+    {
+      "path": "test/cachorros/cachorro-quase-igual.png",
+      "split": "test",
+      "class_name": "cachorros",
+      "size_bytes": 710,
+      "sha256": "798d83e2203f0a97907effab50a21294ca1c5fd9aff98a52efd4b2e677ff9d52",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "03239163733d0d4d"
+    },
+    {
+      "path": "test/cachorros/cachorro-test.png",
+      "split": "test",
+      "class_name": "cachorros",
+      "size_bytes": 683,
+      "sha256": "c646f7ef694985a4f30c260e5e4fb368159e3eb0e85c9091e35185c3ff3b40bf",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "9961791e860f0d67"
+    },
+    {
+      "path": "test/gatos/gato-vazado.png",
+      "split": "test",
+      "class_name": "gatos",
+      "size_bytes": 634,
+      "sha256": "70b920cd544c797cbb3cb1c9a0cb3677ecf6732cd3f9b7f6300e988d7c2ce3e3",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "9a1a391e87217925"
+    },
+    {
+      "path": "test/gatos/quebrada.png",
+      "split": "test",
+      "class_name": "gatos",
+      "size_bytes": 32,
+      "sha256": "8041e6d7794e37246f8b80747c86ff7b5e004807e4594ad563b4363e6726d571",
+      "valid": false,
+      "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'",
+      "width": null,
+      "height": null,
+      "mode": null,
+      "format": null,
+      "dhash": null
+    }
+  ]
+}
