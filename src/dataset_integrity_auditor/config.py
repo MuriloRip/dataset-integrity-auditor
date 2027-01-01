@@ -20,6 +20,7 @@ RULE_NAMES = (
     "class_imbalance",
     "split_proportions",
     "image_quality",
+    "blur",
     "resolution",
 )
 FAIL_ON_VALUES = ("any", "critical", "warning", "none")
@@ -41,6 +42,8 @@ class AuditorConfig:
     min_image_dimension: int = 32
     max_image_dimension: int = 8192
     max_aspect_ratio: float = 10.0
+    blur_threshold: float = 10.0
+    max_reported_duplicate_pairs: int = 10000
 
 
 def _require_bool(value: Any, name: str) -> bool:
@@ -63,6 +66,8 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         "min_image_dimension",
         "max_image_dimension",
         "max_aspect_ratio",
+        "blur_threshold",
+        "max_reported_duplicate_pairs",
     }
     unknown = sorted(set(data) - allowed)
     if unknown:
@@ -132,12 +137,24 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
     blank_white_ratio = number("blank_white_ratio", 0.98, 0, 1, low_open=True)
     solid_stddev = number("solid_stddev", 2.0, 0, 255)
     max_aspect_ratio = number("max_aspect_ratio", 10.0, 1, 10000)
+    blur_threshold = number("blur_threshold", 10.0, 0, 1000000)
 
     def positive_int(name: str, default: int) -> int:
         value = data.get(name, default)
         if isinstance(value, bool) or not isinstance(value, int) or value < 1:
             raise AuditInputError(f"Configuração '{name}' deve ser um inteiro positivo.")
         return value
+
+    max_reported_duplicate_pairs = data.get("max_reported_duplicate_pairs", 10000)
+    if (
+        isinstance(max_reported_duplicate_pairs, bool)
+        or not isinstance(max_reported_duplicate_pairs, int)
+        or max_reported_duplicate_pairs < 0
+    ):
+        raise AuditInputError(
+            "Configuração 'max_reported_duplicate_pairs' deve ser um inteiro "
+            "maior ou igual a 0 (0 = sem limite)."
+        )
 
     min_image_dimension = positive_int("min_image_dimension", 32)
     max_image_dimension = positive_int("max_image_dimension", 8192)
@@ -159,6 +176,8 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         min_image_dimension=min_image_dimension,
         max_image_dimension=max_image_dimension,
         max_aspect_ratio=max_aspect_ratio,
+        blur_threshold=blur_threshold,
+        max_reported_duplicate_pairs=max_reported_duplicate_pairs,
     )
 
 

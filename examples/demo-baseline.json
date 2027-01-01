@@ -1,8 +1,17 @@
 {
   "schema_version": "1.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "4.0.0",
+  "tool_version": "5.0.0",
   "findings": [
+    {
+      "fingerprint": "1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290",
+      "severity": "warning",
+      "kind": "blurry_image",
+      "paths": [
+        "validation/gatos/borrada.png"
+      ],
+      "message": "Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0)."
+    },
     {
       "fingerprint": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd",
       "severity": "critical",

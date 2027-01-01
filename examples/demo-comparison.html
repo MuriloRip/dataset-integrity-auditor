@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dataset Integrity Auditor — comparação</title>
+<style>
+body { margin:0; font-family:ui-sans-serif,system-ui,sans-serif; color:#17202a; background:#f7f9fa; }
+main { max-width:980px; margin:0 auto; padding:40px 24px 64px; }
+.cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin:24px 0; }
+.card,.finding { background:white; border:1px solid #d5dbdb; border-radius:16px; padding:16px 18px; }
+.card strong { display:block; font-size:2rem; }
+.finding { margin:12px 0; }
+.badge { border-radius:999px; padding:3px 9px; font-size:.78rem; font-weight:700; }
+.badge.critical { background:#fdedec; color:#b03a2e; }
+.badge.warning { background:#fef9e7; color:#9a6b00; }
+.ok { background:#eafaf1; color:#1e8449; border:1px solid #a9dfbf; padding:16px; border-radius:16px; }
+table { width:100%; border-collapse:collapse; background:white; }
+th,td { text-align:left; padding:10px 12px; border-bottom:1px solid #d5dbdb; }
+code { overflow-wrap:anywhere; }
+</style>
+</head>
+<body><main>
+<h1>Comparação de auditorias</h1>
+<p><code>demo-baseline.json</code> → <code>demo-report.json</code></p>
+<div class="cards">
+<section class="card"><strong>0</strong>Novos</section>
+<section class="card"><strong>0</strong>Resolvidos</section>
+<section class="card"><strong>9</strong>Continuam</section>
+<section class="card"><strong>+0</strong>Saldo</section>
+</div>
+<h2>Achados novos</h2><p class='ok'>Nenhum achado novo.</p>
+<h2>Achados resolvidos</h2><p class='ok'>Nenhum achado resolvido.</p>
+<h2>Achados que continuam (9)</h2><article class='finding'><div><span class='badge critical'>Crítico</span> <code>corrupt_image</code></div><p>Imagem corrompida ou ilegível: test/gatos/quebrada.png</p><ul><li><code>test/gatos/quebrada.png</code></li></ul></article><article class='finding'><div><span class='badge critical'>Crítico</span> <code>exact_leakage</code></div><p>Vazamento exato entre splits: a mesma imagem aparece em test, train.</p><ul><li><code>train/gatos/gato-00.png</code></li><li><code>test/gatos/gato-vazado.png</code></li></ul></article><article class='finding'><div><span class='badge critical'>Crítico</span> <code>visual_leakage</code></div><p>Possível vazamento visual entre splits: imagens quase idênticas em test, val.</p><ul><li><code>validation/cachorros/cachorro-val.png</code></li><li><code>test/cachorros/cachorro-quase-igual.png</code></li></ul></article><article class='finding'><div><span class='badge warning'>Alerta</span> <code>blurry_image</code></div><p>Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0).</p><ul><li><code>validation/gatos/borrada.png</code></li></ul></article><article class='finding'><div><span class='badge warning'>Alerta</span> <code>class_imbalance</code></div><p>Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).</p></article><article class='finding'><div><span class='badge warning'>Alerta</span> <code>class_imbalance</code></div><p>Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x).</p></article><article class='finding'><div><span class='badge warning'>Alerta</span> <code>extreme_resolution</code></div><p>Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px.</p><ul><li><code>validation/cachorros/miniatura.png</code></li></ul></article><article class='finding'><div><span class='badge warning'>Alerta</span> <code>extreme_resolution</code></div><p>Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1.</p><ul><li><code>test/cachorros/faixa.png</code></li></ul></article><article class='finding'><div><span class='badge warning'>Alerta</span> <code>near_blank_image</code></div><p>Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos).</p><ul><li><code>train/gatos/branco.png</code></li></ul></article>
+
+</main></body></html>

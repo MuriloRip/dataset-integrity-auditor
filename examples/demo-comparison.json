@@ -1,0 +1,205 @@
+{
+  "schema_version": "1.0",
+  "tool": "Dataset Integrity Auditor",
+  "tool_version": "5.0.0",
+  "generated_at": "2027-01-01T16:38:27.735157+00:00",
+  "old": {
+    "name": "demo-baseline.json",
+    "kind": "baseline",
+    "schema_version": "1.0",
+    "tool_version": "5.0.0"
+  },
+  "new": {
+    "name": "demo-report.json",
+    "kind": "report",
+    "schema_version": "5.0",
+    "tool_version": "5.0.0"
+  },
+  "summary": {
+    "added": {
+      "total": 0,
+      "critical": 0,
+      "warning": 0,
+      "by_kind": {}
+    },
+    "resolved": {
+      "total": 0,
+      "critical": 0,
+      "warning": 0,
+      "by_kind": {}
+    },
+    "unchanged": {
+      "total": 9,
+      "critical": 3,
+      "warning": 6,
+      "by_kind": {
+        "blurry_image": 1,
+        "class_imbalance": 2,
+        "corrupt_image": 1,
+        "exact_leakage": 1,
+        "extreme_resolution": 2,
+        "near_blank_image": 1,
+        "visual_leakage": 1
+      }
+    },
+    "net_change": 0
+  },
+  "added": [],
+  "resolved": [],
+  "unchanged": [
+    {
+      "severity": "critical",
+      "kind": "corrupt_image",
+      "message": "Imagem corrompida ou ilegível: test/gatos/quebrada.png",
+      "paths": [
+        "test/gatos/quebrada.png"
+      ],
+      "details": {
+        "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'",
+        "split": "test",
+        "class_name": "gatos"
+      },
+      "fingerprint": "d9efca97c5f309083f9aba22512fda796e59c70372f9139ed981d3536c524aab"
+    },
+    {
+      "severity": "critical",
+      "kind": "exact_leakage",
+      "message": "Vazamento exato entre splits: a mesma imagem aparece em test, train.",
+      "paths": [
+        "train/gatos/gato-00.png",
+        "test/gatos/gato-vazado.png"
+      ],
+      "details": {
+        "sha256": "70b920cd544c797cbb3cb1c9a0cb3677ecf6732cd3f9b7f6300e988d7c2ce3e3",
+        "splits": [
+          "test",
+          "train"
+        ]
+      },
+      "fingerprint": "999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863"
+    },
+    {
+      "severity": "critical",
+      "kind": "visual_leakage",
+      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val.",
+      "paths": [
+        "validation/cachorros/cachorro-val.png",
+        "test/cachorros/cachorro-quase-igual.png"
+      ],
+      "details": {
+        "splits": [
+          "test",
+          "val"
+        ],
+        "threshold": 5,
+        "cluster_id": "cluster-001",
+        "representative": "test/cachorros/cachorro-quase-igual.png",
+        "pair_count": 1,
+        "max_distance": 0
+      },
+      "fingerprint": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd"
+    },
+    {
+      "severity": "warning",
+      "kind": "blurry_image",
+      "message": "Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0).",
+      "paths": [
+        "validation/gatos/borrada.png"
+      ],
+      "details": {
+        "split": "val",
+        "class_name": "gatos",
+        "sharpness_score": 5.5009,
+        "blur_threshold": 10.0,
+        "luminance_stddev": 32.5609
+      },
+      "fingerprint": "1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290"
+    },
+    {
+      "severity": "warning",
+      "kind": "class_imbalance",
+      "message": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).",
+      "paths": [],
+      "details": {
+        "split": "test",
+        "ratio": 3.0,
+        "classes": {
+          "cachorros": 3,
+          "gatos": 1
+        }
+      },
+      "fingerprint": "20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72"
+    },
+    {
+      "severity": "warning",
+      "kind": "class_imbalance",
+      "message": "Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x).",
+      "paths": [],
+      "details": {
+        "split": "train",
+        "ratio": 7.0,
+        "classes": {
+          "cachorros": 1,
+          "gatos": 7
+        }
+      },
+      "fingerprint": "8b78bf458790da347b659e4f402db70bc202c0af099d4c04e7678f0cb8d79c48"
+    },
+    {
+      "severity": "warning",
+      "kind": "extreme_resolution",
+      "message": "Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px.",
+      "paths": [
+        "validation/cachorros/miniatura.png"
+      ],
+      "details": {
+        "split": "val",
+        "class_name": "cachorros",
+        "width": 16,
+        "height": 16,
+        "aspect_ratio": 1.0,
+        "reasons": [
+          "menor lado com 16px, abaixo do mínimo de 32px"
+        ]
+      },
+      "fingerprint": "d58c6e4023401b9f8bb80e14b4256163a5d9e08dc17a32873da3a1aba6f6c620"
+    },
+    {
+      "severity": "warning",
+      "kind": "extreme_resolution",
+      "message": "Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1.",
+      "paths": [
+        "test/cachorros/faixa.png"
+      ],
+      "details": {
+        "split": "test",
+        "class_name": "cachorros",
+        "width": 320,
+        "height": 16,
+        "aspect_ratio": 20.0,
+        "reasons": [
+          "menor lado com 16px, abaixo do mínimo de 32px",
+          "proporção 20.00:1, acima do máximo de 10.00:1"
+        ]
+      },
+      "fingerprint": "fd7dce643ab9fc78d932751d4cbeae006718c936380fbb55582025a05e226538"
+    },
+    {
+      "severity": "warning",
+      "kind": "near_blank_image",
+      "message": "Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos).",
+      "paths": [
+        "train/gatos/branco.png"
+      ],
+      "details": {
+        "split": "train",
+        "class_name": "gatos",
+        "luminance_mean": 255.0,
+        "luminance_stddev": 0.0,
+        "near_white_ratio": 1.0
+      },
+      "fingerprint": "41e271cb661776d420d488e3d6670e824e35dae8d18036fcb60c1860a7cf0a07"
+    }
+  ],
+  "metric_deltas": {}
+}

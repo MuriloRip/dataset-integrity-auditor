@@ -93,7 +93,7 @@ def report_image() -> None:
     d.text((x, 448), "Splits e classes", font=font(SANS_BOLD, 30), fill=INK)
     table_y = 500
     rounded(d, (x, table_y, x + width, table_y + 190))
-    cols = [130, 90, 100, 130, 300, 190, 196]
+    cols = [120, 80, 90, 120, 280, 180, 266]
     headers = ["Split", "Total", "Válidas", "Corrompidas", "Classes válidas", "Desbalanceamento", "Proporção"]
     cx = x
     d.rounded_rectangle((x, table_y, x + width, table_y + 48), radius=16, fill="#eef2f3")
@@ -192,8 +192,8 @@ def flow_image() -> None:
     d.text((64, 98), "Tudo roda na máquina local. Nenhuma imagem sai do dataset.", font=font(SANS, 21), fill=MUTED)
 
     boxes = [
-        ("Dataset", "pastas train/val/test\nou manifesto CSV/JSON", "#eaf2f8"),
-        ("Auditoria", "SHA-256 + dHash + EXIF\nqualidade e splits", "#fef9e7"),
+        ("Dataset", "pastas train/val/test\nou manifesto/exportação", "#eaf2f8"),
+        ("Auditoria", "SHA-256 + dHash + EXIF\nqualidade, borrão e splits", "#fef9e7"),
         ("Relatórios", "HTML · JSON · CSV · SARIF\nbaseline para CI", "#eafaf1"),
     ]
     box_w, box_h, y = 330, 190, 190

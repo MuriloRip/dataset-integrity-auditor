@@ -1,13 +1,13 @@
 {
-  "schema_version": "4.0",
+  "schema_version": "5.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "4.0.0",
-  "generated_at": "2027-01-01T16:35:18.685718+00:00",
+  "tool_version": "5.0.0",
+  "generated_at": "2027-01-01T16:38:55.542012+00:00",
   "dataset_root": "synthetic-dataset",
   "input": {
     "type": "directory",
     "name": "synthetic-dataset",
-    "entries": 16
+    "entries": 17
   },
   "config": {
     "phash_algorithm": "dHash 8x8",
@@ -24,6 +24,7 @@
       "class_imbalance": true,
       "split_proportions": true,
       "image_quality": true,
+      "blur": true,
       "resolution": true
     },
     "expected_split_proportions": {
@@ -37,11 +38,13 @@
     "min_image_dimension": 32,
     "max_image_dimension": 8192,
     "max_aspect_ratio": 10.0,
+    "blur_threshold": 10.0,
+    "max_reported_duplicate_pairs": 10000,
     "visual_search": {
       "strategy": "banded-index",
-      "unique_dhashes": 13,
-      "candidate_hash_pairs_checked": 19,
-      "total_hash_pairs": 91
+      "unique_dhashes": 14,
+      "candidate_hash_pairs_checked": 21,
+      "total_hash_pairs": 105
     },
     "supported_extensions": [
       ".bmp",
@@ -55,32 +58,36 @@
     ]
   },
   "summary": {
-    "total_images": 16,
-    "valid_images": 15,
+    "total_images": 17,
+    "valid_images": 16,
     "corrupt_images": 1,
     "ignored_files": 0,
     "classes": {
       "cachorros": 6,
-      "gatos": 9
+      "gatos": 10
     },
-    "overall_imbalance_ratio": 1.5,
+    "overall_imbalance_ratio": 1.6667,
     "exact_duplicate_groups": 1,
     "visual_duplicate_groups": 1,
     "visual_duplicate_clusters": 1,
     "exact_leakage_groups": 1,
     "visual_leakage_groups": 1,
     "critical_findings": 3,
-    "warning_findings": 5,
-    "total_findings": 8,
+    "warning_findings": 6,
+    "total_findings": 9,
     "known_findings": 0,
-    "new_findings": 8,
+    "new_findings": 9,
     "resolved_findings": 0,
-    "visual_candidate_hash_pairs_checked": 19,
-    "visual_total_hash_pairs": 91,
+    "visual_candidate_hash_pairs_checked": 21,
+    "visual_total_hash_pairs": 105,
     "missing_files": 0,
     "near_blank_images": 1,
     "near_solid_images": 0,
-    "extreme_resolution_images": 2
+    "extreme_resolution_images": 2,
+    "blurry_images": 1,
+    "visual_duplicate_pairs_total": 1,
+    "visual_duplicate_pairs_reported": 1,
+    "visual_duplicate_pairs_truncated": false
   },
   "splits": {
     "train": {
@@ -94,24 +101,24 @@
       },
       "imbalance_ratio": 7.0,
       "missing_classes": [],
-      "proportion": 0.5333,
+      "proportion": 0.5,
       "expected_proportion": 0.6,
-      "proportion_difference": -0.0667
+      "proportion_difference": -0.1
     },
     "val": {
       "directory": "validation",
-      "total_images": 3,
-      "valid_images": 3,
+      "total_images": 4,
+      "valid_images": 4,
       "corrupt_images": 0,
       "classes": {
         "cachorros": 2,
-        "gatos": 1
+        "gatos": 2
       },
-      "imbalance_ratio": 2.0,
+      "imbalance_ratio": 1.0,
       "missing_classes": [],
-      "proportion": 0.2,
+      "proportion": 0.25,
       "expected_proportion": 0.2,
-      "proportion_difference": 0.0
+      "proportion_difference": 0.05
     },
     "test": {
       "directory": "test",
@@ -124,9 +131,9 @@
       },
       "imbalance_ratio": 3.0,
       "missing_classes": [],
-      "proportion": 0.2667,
+      "proportion": 0.25,
       "expected_proportion": 0.2,
-      "proportion_difference": 0.0667
+      "proportion_difference": 0.05
     }
   },
   "class_quality": {
@@ -158,17 +165,19 @@
       "near_blank_images": 0,
       "near_solid_images": 0,
       "extreme_resolution_images": 2,
+      "blurry_images": 0,
+      "sharpness_score_median": 386.5358,
       "exact_duplicate_images": 0,
       "visual_duplicate_images": 2,
       "leakage_images": 2
     },
     "gatos": {
-      "total_images": 10,
-      "valid_images": 9,
+      "total_images": 11,
+      "valid_images": 10,
       "corrupt_images": 1,
       "splits": {
         "train": 7,
-        "val": 1,
+        "val": 2,
         "test": 1
       },
       "width": {
@@ -185,11 +194,13 @@
         "median": 1.0,
         "max": 1.0
       },
-      "luminance_mean": 147.1306,
-      "luminance_stddev_mean": 51.3368,
+      "luminance_mean": 147.123,
+      "luminance_stddev_mean": 49.4592,
       "near_blank_images": 1,
       "near_solid_images": 0,
       "extreme_resolution_images": 0,
+      "blurry_images": 1,
+      "sharpness_score_median": 363.0021,
       "exact_duplicate_images": 2,
       "visual_duplicate_images": 0,
       "leakage_images": 2
@@ -215,6 +226,7 @@
       "luminance_mean": null,
       "luminance_stddev": null,
       "near_white_ratio": null,
+      "sharpness_score": null,
       "aspect_ratio": null
     }
   ],
@@ -391,6 +403,23 @@
     },
     {
       "severity": "warning",
+      "kind": "blurry_image",
+      "message": "Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0).",
+      "paths": [
+        "validation/gatos/borrada.png"
+      ],
+      "details": {
+        "split": "val",
+        "class_name": "gatos",
+        "sharpness_score": 5.5009,
+        "blur_threshold": 10.0,
+        "luminance_stddev": 32.5609
+      },
+      "fingerprint": "1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290",
+      "known_in_baseline": false
+    },
+    {
+      "severity": "warning",
       "kind": "class_imbalance",
       "message": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).",
       "paths": [],
@@ -483,7 +512,7 @@
   "baseline": {
     "used": false,
     "known_findings": 0,
-    "new_findings": 8,
+    "new_findings": 9,
     "resolved_findings": 0,
     "resolved": []
   },
@@ -507,6 +536,7 @@
       "luminance_mean": 134.063,
       "luminance_stddev": 82.9857,
       "near_white_ratio": 0.0,
+      "sharpness_score": 842.8015,
       "aspect_ratio": 1.0
     },
     {
@@ -528,6 +558,7 @@
       "luminance_mean": 255.0,
       "luminance_stddev": 0.0,
       "near_white_ratio": 1.0,
+      "sharpness_score": 0.0,
       "aspect_ratio": 1.0
     },
     {
@@ -549,6 +580,7 @@
       "luminance_mean": 128.6757,
       "luminance_stddev": 60.1669,
       "near_white_ratio": 0.0,
+      "sharpness_score": 404.6921,
       "aspect_ratio": 1.0
     },
     {
@@ -570,6 +602,7 @@
       "luminance_mean": 128.8509,
       "luminance_stddev": 58.5923,
       "near_white_ratio": 0.0,
+      "sharpness_score": 348.4809,
       "aspect_ratio": 1.0
     },
     {
@@ -591,6 +624,7 @@
       "luminance_mean": 130.4805,
       "luminance_stddev": 57.7144,
       "near_white_ratio": 0.0,
+      "sharpness_score": 359.8421,
       "aspect_ratio": 1.0
     },
     {
@@ -612,6 +646,7 @@
       "luminance_mean": 134.2376,
       "luminance_stddev": 57.0139,
       "near_white_ratio": 0.0,
+      "sharpness_score": 389.1724,
       "aspect_ratio": 1.0
     },
     {
@@ -633,6 +668,7 @@
       "luminance_mean": 134.5855,
       "luminance_stddev": 55.5092,
       "near_white_ratio": 0.0,
+      "sharpness_score": 366.1621,
       "aspect_ratio": 1.0
     },
     {
@@ -654,6 +690,7 @@
       "luminance_mean": 136.0953,
       "luminance_stddev": 54.6106,
       "near_white_ratio": 0.0,
+      "sharpness_score": 341.9498,
       "aspect_ratio": 1.0
     },
     {
@@ -675,6 +712,7 @@
       "luminance_mean": 134.6447,
       "luminance_stddev": 55.5144,
       "near_white_ratio": 0.0,
+      "sharpness_score": 351.9234,
       "aspect_ratio": 1.0
     },
     {
@@ -696,6 +734,29 @@
       "luminance_mean": 110.6875,
       "luminance_stddev": 58.8661,
       "near_white_ratio": 0.0,
+      "sharpness_score": 2688.1667,
+      "aspect_ratio": 1.0
+    },
+    {
+      "path": "validation/gatos/borrada.png",
+      "split": "val",
+      "class_name": "gatos",
+      "size_bytes": 6374,
+      "sha256": "aa6385a21f5656f02576f730c0f3967b2a2cebffc87284662f653d610aa455c2",
+      "valid": true,
+      "error": null,
+      "width": 96,
+      "height": 96,
+      "mode": "RGB",
+      "format": "PNG",
+      "dhash": "070747733f1f0703",
+      "exif_orientation": null,
+      "orientation_applied": false,
+      "error_kind": null,
+      "luminance_mean": 147.054,
+      "luminance_stddev": 32.5609,
+      "near_white_ratio": 0.0,
+      "sharpness_score": 5.5009,
       "aspect_ratio": 1.0
     },
     {
@@ -717,6 +778,7 @@
       "luminance_mean": 147.5745,
       "luminance_stddev": 58.257,
       "near_white_ratio": 0.0,
+      "sharpness_score": 399.6934,
       "aspect_ratio": 1.0
     },
     {
@@ -738,6 +800,7 @@
       "luminance_mean": 142.3877,
       "luminance_stddev": 55.2825,
       "near_white_ratio": 0.114258,
+      "sharpness_score": 348.4182,
       "aspect_ratio": 1.0
     },
     {
@@ -759,6 +822,7 @@
       "luminance_mean": 112.3584,
       "luminance_stddev": 60.9722,
       "near_white_ratio": 0.0,
+      "sharpness_score": 412.7577,
       "aspect_ratio": 1.0
     },
     {
@@ -780,6 +844,7 @@
       "luminance_mean": 93.5,
       "luminance_stddev": 52.9832,
       "near_white_ratio": 0.0,
+      "sharpness_score": 360.3139,
       "aspect_ratio": 20.0
     },
     {
@@ -801,6 +866,7 @@
       "luminance_mean": 128.6757,
       "luminance_stddev": 60.1669,
       "near_white_ratio": 0.0,
+      "sharpness_score": 404.6921,
       "aspect_ratio": 1.0
     },
     {
@@ -822,6 +888,7 @@
       "luminance_mean": null,
       "luminance_stddev": null,
       "near_white_ratio": null,
+      "sharpness_score": null,
       "aspect_ratio": null
     }
   ]

@@ -78,6 +78,7 @@ class ImageRecord:
     luminance_mean: float | None = None
     luminance_stddev: float | None = None
     near_white_ratio: float | None = None
+    sharpness_score: float | None = None
     aspect_ratio: float | None = None
 
 
@@ -135,7 +136,7 @@ def compute_dhash(image: Image.Image, hash_size: int = 8) -> int:
     return value
 
 
-def image_quality_metrics(image: Image.Image) -> tuple[float, float, float]:
+def image_quality_metrics(image: Image.Image) -> tuple[float, float, float, float]:
     """Brilho médio, desvio e fração quase branca numa miniatura.
 
     Transparência é composta sobre branco: PNG transparente vazio é, na
@@ -154,11 +155,38 @@ def image_quality_metrics(image: Image.Image) -> tuple[float, float, float]:
     histogram = gray.histogram()
     total = sum(histogram)
     if not total:
-        return 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0
     mean = sum(value * count for value, count in enumerate(histogram)) / total
     variance = sum(((value - mean) ** 2) * count for value, count in enumerate(histogram)) / total
     near_white = sum(histogram[248:]) / total
-    return round(mean, 4), round(math.sqrt(variance), 4), round(near_white, 6)
+
+    # Energia média do gradiente: borda nítida gera diferença grande entre
+    # pixels vizinhos; borrão espalha a mesma transição e derruba a média.
+    # É uma medida comparável dentro do mesmo dataset, não um veredito
+    # absoluto sobre a foto, por isso o limiar é configurável.
+    width, height = gray.size
+    pixels = gray.tobytes()
+    gradient_total = 0
+    gradient_count = 0
+    for row in range(height):
+        offset = row * width
+        for col in range(width - 1):
+            difference = pixels[offset + col + 1] - pixels[offset + col]
+            gradient_total += difference * difference
+            gradient_count += 1
+    for row in range(height - 1):
+        offset = row * width
+        for col in range(width):
+            difference = pixels[offset + width + col] - pixels[offset + col]
+            gradient_total += difference * difference
+            gradient_count += 1
+    sharpness = gradient_total / gradient_count if gradient_count else 0.0
+    return (
+        round(mean, 4),
+        round(math.sqrt(variance), 4),
+        round(near_white, 6),
+        round(sharpness, 4),
+    )
 
 
 def hamming_distance(left: int, right: int) -> int:
@@ -268,7 +296,7 @@ def inspect_image(
             orientation_applied = exif_orientation not in (None, 1)
             width, height = oriented.size
             dhash_value = compute_dhash(oriented)
-            luminance_mean, luminance_stddev, near_white_ratio = image_quality_metrics(
+            luminance_mean, luminance_stddev, near_white_ratio, sharpness_score = image_quality_metrics(
                 oriented
             )
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
@@ -300,6 +328,7 @@ def inspect_image(
         luminance_mean=luminance_mean,
         luminance_stddev=luminance_stddev,
         near_white_ratio=near_white_ratio,
+        sharpness_score=sharpness_score,
         aspect_ratio=round(max(width, height) / min(width, height), 4),
     )
 
@@ -509,6 +538,27 @@ def serialize_visual_clusters(
     return clusters
 
 
+
+def sample_duplicate_pairs(
+    pairs: list[dict[str, Any]], limit: int
+) -> list[dict[str, Any]]:
+    """Amostra determinística e espalhada dos pares para o relatório.
+
+    Pegar só os primeiros enviesaria a amostra para a menor distância e
+    para os primeiros caminhos. Os índices igualmente espaçados cobrem o
+    conjunto ordenado inteiro. `limit=0` significa sem limite.
+    """
+
+    if limit == 0 or len(pairs) <= limit:
+        return list(pairs)
+    if limit == 1:
+        return [pairs[0]]
+    indexes = {
+        round(index * (len(pairs) - 1) / (limit - 1)) for index in range(limit)
+    }
+    return [pairs[index] for index in sorted(indexes)]
+
+
 DEFAULT_RULES = {
     "corrupt_images": True,
     "exact_duplicates": True,
@@ -518,6 +568,7 @@ DEFAULT_RULES = {
     "class_imbalance": True,
     "split_proportions": True,
     "image_quality": True,
+    "blur": True,
     "resolution": True,
 }
 
@@ -578,11 +629,14 @@ def audit_dataset(
     expected_split_proportions: dict[str, float] | None = None,
     split_proportion_tolerance: float = 0.05,
     manifest_path: Path | None = None,
+    manifest_default_split: str | None = None,
     blank_white_ratio: float = 0.98,
     solid_stddev: float = 2.0,
     min_image_dimension: int = 32,
     max_image_dimension: int = 8192,
     max_aspect_ratio: float = 10.0,
+    blur_threshold: float = 10.0,
+    max_reported_duplicate_pairs: int = 10000,
 ) -> dict[str, Any]:
     if isinstance(phash_threshold, bool) or not 0 <= phash_threshold <= 64:
         raise AuditInputError("--phash-threshold deve estar entre 0 e 64.")
@@ -619,6 +673,17 @@ def audit_dataset(
         raise AuditInputError("--max-dimension não pode ser menor que --min-dimension.")
     if not math.isfinite(max_aspect_ratio) or max_aspect_ratio < 1:
         raise AuditInputError("--max-aspect-ratio deve ser finito e maior ou igual a 1.")
+    if not math.isfinite(blur_threshold) or blur_threshold < 0:
+        raise AuditInputError("--blur-threshold deve ser finito e maior ou igual a 0.")
+    if (
+        isinstance(max_reported_duplicate_pairs, bool)
+        or not isinstance(max_reported_duplicate_pairs, int)
+        or max_reported_duplicate_pairs < 0
+    ):
+        raise AuditInputError(
+            "--max-duplicate-pairs deve ser um inteiro maior ou igual a 0 "
+            "(0 = sem limite)."
+        )
 
     given_root = root.expanduser()
     if manifest_path is not None and given_root.is_file():
@@ -627,10 +692,10 @@ def audit_dataset(
         )
     manifest_file = manifest_path
     if manifest_file is None and given_root.is_file():
-        if given_root.suffix.lower() not in {".csv", ".json"}:
+        if given_root.suffix.lower() not in {".csv", ".json", ".jsonl", ".xml"}:
             raise AuditInputError(
                 "O caminho principal deve ser o diretório do dataset ou um "
-                "manifesto .csv/.json."
+                "manifesto .csv, .json, .jsonl ou .xml."
             )
         manifest_file = given_root
 
@@ -638,11 +703,11 @@ def audit_dataset(
     ignored_files = 0
     split_labels: dict[str, str] = {}
     if manifest_file is not None:
-        from .manifest import load_manifest
+        from .manifest import load_manifest, manifest_format
 
         manifest_resolved = manifest_file.expanduser().resolve()
         root = manifest_resolved.parent
-        entries = load_manifest(manifest_resolved)
+        entries = load_manifest(manifest_resolved, manifest_default_split)
         for entry in entries:
             split_labels[entry.split] = "(manifesto)"
             tasks.append(
@@ -650,6 +715,7 @@ def audit_dataset(
             )
         input_info: dict[str, Any] = {
             "type": "manifest",
+            "format": manifest_format(manifest_resolved),
             "name": manifest_resolved.name,
             "entries": len(entries),
         }
@@ -830,6 +896,19 @@ def audit_dataset(
             and record.luminance_stddev <= solid_stddev
         )
 
+    def is_blurry(record: ImageRecord) -> bool:
+        # Imagem em branco/sólida já tem alerta próprio; borrão é para a
+        # imagem que tem conteúdo, mas perdeu as bordas.
+        return bool(
+            record.valid
+            and record.sharpness_score is not None
+            and record.sharpness_score < blur_threshold
+            and not is_blank(record)
+            and not is_solid(record)
+            and (record.width or 0) >= 16
+            and (record.height or 0) >= 16
+        )
+
     def resolution_reasons(record: ImageRecord) -> list[str]:
         if not record.valid or not record.width or not record.height:
             return []
@@ -884,6 +963,27 @@ def audit_dataset(
                         ),
                         paths=(record.path,),
                         details=details,
+                    )
+                )
+    if active_rules["blur"]:
+        for record in valid_records:
+            if is_blurry(record):
+                findings.append(
+                    Finding(
+                        severity="warning",
+                        kind="blurry_image",
+                        message=(
+                            f"Imagem possivelmente borrada: {record.path} "
+                            f"(nitidez {record.sharpness_score}, limiar {blur_threshold})."
+                        ),
+                        paths=(record.path,),
+                        details={
+                            "split": record.split,
+                            "class_name": record.class_name,
+                            "sharpness_score": record.sharpness_score,
+                            "blur_threshold": blur_threshold,
+                            "luminance_stddev": record.luminance_stddev,
+                        },
                     )
                 )
     if active_rules["resolution"]:
@@ -1043,6 +1143,10 @@ def audit_dataset(
             "extreme_resolution_images": sum(
                 1 for r in class_valid if resolution_reasons(r)
             ),
+            "blurry_images": sum(1 for r in class_valid if is_blurry(r)),
+            "sharpness_score_median": _median(
+                [r.sharpness_score for r in class_valid if r.sharpness_score is not None]
+            ),
             "exact_duplicate_images": sum(1 for r in class_records if r.path in exact_paths),
             "visual_duplicate_images": sum(
                 1 for r in class_records if r.path in visual_paths
@@ -1085,6 +1189,17 @@ def audit_dataset(
         "extreme_resolution_images": sum(
             1 for r in valid_records if resolution_reasons(r)
         ),
+        "blurry_images": sum(1 for r in valid_records if is_blurry(r)),
+        "visual_duplicate_pairs_total": len(visual_pairs),
+        "visual_duplicate_pairs_reported": min(
+            len(visual_pairs), max_reported_duplicate_pairs
+        )
+        if max_reported_duplicate_pairs
+        else len(visual_pairs),
+        "visual_duplicate_pairs_truncated": bool(
+            max_reported_duplicate_pairs
+            and len(visual_pairs) > max_reported_duplicate_pairs
+        ),
     }
 
     serialized_findings = []
@@ -1101,7 +1216,7 @@ def audit_dataset(
         serialized_findings.append(item)
 
     return {
-        "schema_version": "4.0",
+        "schema_version": "5.0",
         "tool": "Dataset Integrity Auditor",
         "tool_version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1121,6 +1236,8 @@ def audit_dataset(
             "min_image_dimension": min_image_dimension,
             "max_image_dimension": max_image_dimension,
             "max_aspect_ratio": max_aspect_ratio,
+            "blur_threshold": blur_threshold,
+            "max_reported_duplicate_pairs": max_reported_duplicate_pairs,
             "visual_search": visual_stats,
             "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
         },
@@ -1131,7 +1248,9 @@ def audit_dataset(
         "exact_duplicate_groups": [serialize_group(group) for group in exact_groups],
         "visual_duplicate_groups": [serialize_group(group) for group in visual_groups],
         "visual_duplicate_clusters": visual_clusters,
-        "visual_duplicate_pairs": visual_pairs,
+        "visual_duplicate_pairs": sample_duplicate_pairs(
+            visual_pairs, max_reported_duplicate_pairs
+        ),
         "leakage": {
             "exact": [serialize_group(group) for group in exact_leakage],
             "visual": [serialize_group(group) for group in visual_leakage],

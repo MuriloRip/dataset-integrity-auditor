@@ -89,6 +89,15 @@ def render_html(report: dict[str, Any]) -> str:
             "<p class='ok'>Nenhum achado. O dataset passou nas verificações configuradas.</p>"
         )
 
+    pair_note = ""
+    if summary.get("visual_duplicate_pairs_truncated"):
+        pair_note = (
+            "<p class='meta'>Lista de pares amostrada para o relatório: "
+            f"{_esc(summary.get('visual_duplicate_pairs_reported'))} de "
+            f"{_esc(summary.get('visual_duplicate_pairs_total'))} pares. "
+            "Grupos, clusters e achados usam todos os pares.</p>"
+        )
+
     clusters = report.get("visual_duplicate_clusters", [])
     if clusters:
         cluster_blocks = []
@@ -135,12 +144,13 @@ def render_html(report: dict[str, Any]) -> str:
             f"<td>{_esc(size_text)}</td><td>{_esc(data['near_blank_images'])}</td>"
             f"<td>{_esc(data['near_solid_images'])}</td>"
             f"<td>{_esc(data['extreme_resolution_images'])}</td>"
+            f"<td>{_esc(data.get('blurry_images', 0))}</td>"
             f"<td>{_esc(data['leakage_images'])}</td></tr>"
         )
     class_quality_html = (
         "<table><thead><tr><th>Classe</th><th>Válidas/total</th><th>Corrompidas</th>"
         "<th>Por split</th><th>Largura × altura (px)</th><th>Quase brancas</th>"
-        "<th>Quase sólidas</th><th>Resolução extrema</th><th>Em vazamento</th></tr></thead>"
+        "<th>Quase sólidas</th><th>Resolução extrema</th><th>Borradas</th><th>Em vazamento</th></tr></thead>"
         f"<tbody>{''.join(class_rows)}</tbody></table>"
         if class_rows
         else "<p class='ok'>Sem classes para resumir.</p>"
@@ -200,6 +210,7 @@ footer {{ color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6;
   {class_quality_html}
 
   <h2>Clusters de duplicatas visuais</h2>
+  {pair_note}
   {clusters_html}
 
   <h2>Achados</h2>
@@ -271,6 +282,7 @@ _RULE_TEXT = {
     "near_blank_image": ("Imagem quase em branco", "Imagem com fração de pixels quase brancos acima do limiar."),
     "near_solid_image": ("Imagem quase sólida", "Imagem sem variação útil de brilho."),
     "extreme_resolution": ("Resolução extrema", "Imagem abaixo do tamanho mínimo, acima do máximo ou com proporção extrema."),
+    "blurry_image": ("Imagem possivelmente borrada", "Nitidez por energia de gradiente abaixo do limiar configurado."),
 }
 
 

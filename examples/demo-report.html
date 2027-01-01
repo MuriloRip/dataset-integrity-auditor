@@ -36,24 +36,25 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
 <main>
   <h1>Dataset Integrity Auditor</h1>
   <p class="lead">Relatório local de integridade do dataset: imagens corrompidas, duplicatas exatas e visuais, vazamento entre splits e desbalanceamento por classe.</p>
-  <p class="meta">Dataset: <code>synthetic-dataset</code><br>Gerado em: 2027-01-01T16:35:18.685718+00:00</p>
+  <p class="meta">Dataset: <code>synthetic-dataset</code><br>Gerado em: 2027-01-01T16:38:55.542012+00:00</p>
 
-  <div class="cards"><section class='card'><strong>16</strong><span>Imagens</span></section><section class='card'><strong>15</strong><span>Válidas</span></section><section class='card'><strong>1</strong><span>Corrompidas</span></section><section class='card'><strong>1</strong><span>Vazamentos exatos</span></section><section class='card'><strong>1</strong><span>Vazamentos visuais</span></section><section class='card'><strong>3</strong><span>Achados críticos</span></section><section class='card'><strong>5</strong><span>Alertas</span></section></div>
+  <div class="cards"><section class='card'><strong>17</strong><span>Imagens</span></section><section class='card'><strong>16</strong><span>Válidas</span></section><section class='card'><strong>1</strong><span>Corrompidas</span></section><section class='card'><strong>1</strong><span>Vazamentos exatos</span></section><section class='card'><strong>1</strong><span>Vazamentos visuais</span></section><section class='card'><strong>3</strong><span>Achados críticos</span></section><section class='card'><strong>6</strong><span>Alertas</span></section></div>
 
   <h2>Splits e classes</h2>
   <table>
     <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th><th>Proporção</th></tr></thead>
-    <tbody><tr><td><code>train</code></td><td>8</td><td>8</td><td>0</td><td>cachorros: 1, gatos: 7</td><td>7.00x</td><td>53.3% (esperado 60.0%)</td></tr><tr><td><code>val</code></td><td>3</td><td>3</td><td>0</td><td>cachorros: 2, gatos: 1</td><td>2.00x</td><td>20.0% (esperado 20.0%)</td></tr><tr><td><code>test</code></td><td>5</td><td>4</td><td>1</td><td>cachorros: 3, gatos: 1</td><td>3.00x</td><td>26.7% (esperado 20.0%)</td></tr></tbody>
+    <tbody><tr><td><code>train</code></td><td>8</td><td>8</td><td>0</td><td>cachorros: 1, gatos: 7</td><td>7.00x</td><td>50.0% (esperado 60.0%)</td></tr><tr><td><code>val</code></td><td>4</td><td>4</td><td>0</td><td>cachorros: 2, gatos: 2</td><td>1.00x</td><td>25.0% (esperado 20.0%)</td></tr><tr><td><code>test</code></td><td>5</td><td>4</td><td>1</td><td>cachorros: 3, gatos: 1</td><td>3.00x</td><td>25.0% (esperado 20.0%)</td></tr></tbody>
   </table>
 
   <h2>Qualidade por classe</h2>
-  <table><thead><tr><th>Classe</th><th>Válidas/total</th><th>Corrompidas</th><th>Por split</th><th>Largura × altura (px)</th><th>Quase brancas</th><th>Quase sólidas</th><th>Resolução extrema</th><th>Em vazamento</th></tr></thead><tbody><tr><td>cachorros</td><td>6/6</td><td>0</td><td>train: 1, val: 2, test: 3</td><td>16–320 × 16–96</td><td>0</td><td>0</td><td>2</td><td>2</td></tr><tr><td>gatos</td><td>9/10</td><td>1</td><td>train: 7, val: 1, test: 1</td><td>96–96 × 96–96</td><td>1</td><td>0</td><td>0</td><td>2</td></tr></tbody></table>
+  <table><thead><tr><th>Classe</th><th>Válidas/total</th><th>Corrompidas</th><th>Por split</th><th>Largura × altura (px)</th><th>Quase brancas</th><th>Quase sólidas</th><th>Resolução extrema</th><th>Borradas</th><th>Em vazamento</th></tr></thead><tbody><tr><td>cachorros</td><td>6/6</td><td>0</td><td>train: 1, val: 2, test: 3</td><td>16–320 × 16–96</td><td>0</td><td>0</td><td>2</td><td>0</td><td>2</td></tr><tr><td>gatos</td><td>10/11</td><td>1</td><td>train: 7, val: 2, test: 1</td><td>96–96 × 96–96</td><td>1</td><td>0</td><td>0</td><td>1</td><td>2</td></tr></tbody></table>
 
   <h2>Clusters de duplicatas visuais</h2>
+  
   <article class='finding'><div><code>cluster-001</code> · 2 imagens · cruza splits: test, val</div><p>Representante: <code>test/cachorros/cachorro-quase-igual.png</code> · pares próximos: 1 · distância dHash mín/máx: 0/0</p><ul class='paths'><li><code>validation/cachorros/cachorro-val.png</code> (val / cachorros)</li><li><code>test/cachorros/cachorro-quase-igual.png</code> (test / cachorros)</li></ul></article>
 
   <h2>Achados</h2>
-  <article class='finding'><div><span class="badge critical">Crítico</span> <code>corrupt_image</code></div><p>Imagem corrompida ou ilegível: test/gatos/quebrada.png</p><ul class='paths'><li><code>test/gatos/quebrada.png</code></li></ul></article><article class='finding'><div><span class="badge critical">Crítico</span> <code>exact_leakage</code></div><p>Vazamento exato entre splits: a mesma imagem aparece em test, train.</p><ul class='paths'><li><code>train/gatos/gato-00.png</code></li><li><code>test/gatos/gato-vazado.png</code></li></ul></article><article class='finding'><div><span class="badge critical">Crítico</span> <code>visual_leakage</code></div><p>Possível vazamento visual entre splits: imagens quase idênticas em test, val.</p><ul class='paths'><li><code>validation/cachorros/cachorro-val.png</code></li><li><code>test/cachorros/cachorro-quase-igual.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>class_imbalance</code></div><p>Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).</p></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>class_imbalance</code></div><p>Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x).</p></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>extreme_resolution</code></div><p>Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1.</p><ul class='paths'><li><code>test/cachorros/faixa.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>extreme_resolution</code></div><p>Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px.</p><ul class='paths'><li><code>validation/cachorros/miniatura.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>near_blank_image</code></div><p>Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos).</p><ul class='paths'><li><code>train/gatos/branco.png</code></li></ul></article>
+  <article class='finding'><div><span class="badge critical">Crítico</span> <code>corrupt_image</code></div><p>Imagem corrompida ou ilegível: test/gatos/quebrada.png</p><ul class='paths'><li><code>test/gatos/quebrada.png</code></li></ul></article><article class='finding'><div><span class="badge critical">Crítico</span> <code>exact_leakage</code></div><p>Vazamento exato entre splits: a mesma imagem aparece em test, train.</p><ul class='paths'><li><code>train/gatos/gato-00.png</code></li><li><code>test/gatos/gato-vazado.png</code></li></ul></article><article class='finding'><div><span class="badge critical">Crítico</span> <code>visual_leakage</code></div><p>Possível vazamento visual entre splits: imagens quase idênticas em test, val.</p><ul class='paths'><li><code>validation/cachorros/cachorro-val.png</code></li><li><code>test/cachorros/cachorro-quase-igual.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>blurry_image</code></div><p>Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0).</p><ul class='paths'><li><code>validation/gatos/borrada.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>class_imbalance</code></div><p>Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).</p></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>class_imbalance</code></div><p>Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x).</p></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>extreme_resolution</code></div><p>Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1.</p><ul class='paths'><li><code>test/cachorros/faixa.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>extreme_resolution</code></div><p>Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px.</p><ul class='paths'><li><code>validation/cachorros/miniatura.png</code></li></ul></article><article class='finding'><div><span class="badge warning">Alerta</span> <code>near_blank_image</code></div><p>Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos).</p><ul class='paths'><li><code>train/gatos/branco.png</code></li></ul></article>
 
   <h2>Configuração</h2>
   <pre>{
@@ -71,6 +72,7 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
     &quot;class_imbalance&quot;: true,
     &quot;split_proportions&quot;: true,
     &quot;image_quality&quot;: true,
+    &quot;blur&quot;: true,
     &quot;resolution&quot;: true
   },
   &quot;expected_split_proportions&quot;: {
@@ -84,11 +86,13 @@ footer { color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6; 
   &quot;min_image_dimension&quot;: 32,
   &quot;max_image_dimension&quot;: 8192,
   &quot;max_aspect_ratio&quot;: 10.0,
+  &quot;blur_threshold&quot;: 10.0,
+  &quot;max_reported_duplicate_pairs&quot;: 10000,
   &quot;visual_search&quot;: {
     &quot;strategy&quot;: &quot;banded-index&quot;,
-    &quot;unique_dhashes&quot;: 13,
-    &quot;candidate_hash_pairs_checked&quot;: 19,
-    &quot;total_hash_pairs&quot;: 91
+    &quot;unique_dhashes&quot;: 14,
+    &quot;candidate_hash_pairs_checked&quot;: 21,
+    &quot;total_hash_pairs&quot;: 105
   },
   &quot;supported_extensions&quot;: [
     &quot;.bmp&quot;,

@@ -3,6 +3,20 @@
 Todas as mudanças relevantes deste projeto serão registradas aqui.
 O formato segue, de forma simplificada, o Keep a Changelog e o versionamento semântico.
 
+## [5.0.0] - 2027-01-01
+
+### Adicionado
+
+- Importação de exportações comuns como manifesto: JSONL, COCO JSON, Label Studio JSON e CVAT XML, além de CSV/JSON. Split só é inferido de campo explícito ou segmento inequívoco do caminho; imagem com mais de um rótulo e caminho remoto são recusados com erro claro. O relatório registra o formato detectado em `input.format`. Exportação separada por split pode declarar o split com `--manifest-split`, com conflito recusado.
+- Alerta configurável de imagem possivelmente borrada (`blurry_image`), por energia média do gradiente em miniatura. Limiar em `--blur-threshold`/`blur_threshold`, regra `blur` desligável, `sharpness_score` no inventário e contagem/mediana por classe.
+- Subcomando `compare` para comparar dois relatórios JSON ou baselines: achados novos, resolvidos e que continuam pelo fingerprint, diferença de métricas do resumo e saída em texto, JSON, HTML ou CSV. `--fail-on-added` controla o código de saída.
+- Limite de pares duplicados listados no relatório: `--max-duplicate-pairs`/`max_reported_duplicate_pairs`, padrão 10000, com amostragem determinística espalhada e contadores de total/listados/truncado no resumo. Grupos, clusters e achados continuam usando todos os pares; `0` lista todos.
+- Dataset sintético ganhou imagem borrada e manifestos JSONL/COCO equivalentes; relatórios de comparação de demonstração versionados.
+
+### Alterado
+
+- Schema do relatório JSON atualizado para `5.0`, mantendo os campos principais anteriores e adicionando formato de entrada, nitidez e contadores de amostragem de pares.
+
 ## [4.0.0] - 2027-01-01
 
 ### Adicionado

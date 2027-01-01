@@ -9,6 +9,8 @@ solid_stddev = 2.0
 min_image_dimension = 32
 max_image_dimension = 8192
 max_aspect_ratio = 10.0
+blur_threshold = 10.0
+max_reported_duplicate_pairs = 10000
 
 # Proporção esperada de imagens válidas por split. Precisa somar 1.
 # Sem esta tabela, a proporção não é checada.
@@ -26,4 +28,5 @@ missing_classes = true
 class_imbalance = true
 split_proportions = true
 image_quality = true
+blur = true
 resolution = true

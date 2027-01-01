@@ -1,0 +1,10 @@
+change,severity,kind,message,paths,fingerprint
+unchanged,critical,corrupt_image,Imagem corrompida ou ilegível: test/gatos/quebrada.png,test/gatos/quebrada.png,d9efca97c5f309083f9aba22512fda796e59c70372f9139ed981d3536c524aab
+unchanged,critical,exact_leakage,"Vazamento exato entre splits: a mesma imagem aparece em test, train.",train/gatos/gato-00.png;test/gatos/gato-vazado.png,999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863
+unchanged,critical,visual_leakage,"Possível vazamento visual entre splits: imagens quase idênticas em test, val.",validation/cachorros/cachorro-val.png;test/cachorros/cachorro-quase-igual.png,1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd
+unchanged,warning,blurry_image,"Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0).",validation/gatos/borrada.png,1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290
+unchanged,warning,class_imbalance,Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).,,20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72
+unchanged,warning,class_imbalance,Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x).,,8b78bf458790da347b659e4f402db70bc202c0af099d4c04e7678f0cb8d79c48
+unchanged,warning,extreme_resolution,"Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px.",validation/cachorros/miniatura.png,d58c6e4023401b9f8bb80e14b4256163a5d9e08dc17a32873da3a1aba6f6c620
+unchanged,warning,extreme_resolution,"Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1.",test/cachorros/faixa.png,fd7dce643ab9fc78d932751d4cbeae006718c936380fbb55582025a05e226538
+unchanged,warning,near_blank_image,Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos).,train/gatos/branco.png,41e271cb661776d420d488e3d6670e824e35dae8d18036fcb60c1860a7cf0a07

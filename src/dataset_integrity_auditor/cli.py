@@ -12,6 +12,12 @@ from typing import Any
 from ._version import __version__
 from .audit import AuditInputError, audit_dataset
 from .baseline import apply_baseline, build_baseline, load_baseline
+from .compare import (
+    compare_files,
+    render_comparison_csv,
+    render_comparison_html,
+    render_comparison_text,
+)
 from .config import FAIL_ON_VALUES, load_config
 from .report import render_csv, render_html, render_sarif
 
@@ -27,12 +33,16 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "dataset",
         type=Path,
-        help="Diretório com train/val/test e subpastas por classe, ou manifesto .csv/.json de splits.",
+        help="Diretório com train/val/test, ou manifesto .csv/.json/.jsonl/.xml (inclui COCO, Label Studio e CVAT).",
     )
     parser.add_argument(
         "--manifest",
         type=Path,
-        help="Manifesto .csv/.json com path, split e class; caminhos relativos ao manifesto.",
+        help="Manifesto de splits; caminhos relativos ao manifesto.",
+    )
+    parser.add_argument(
+        "--manifest-split",
+        help="Split de um manifesto/exportação sem split próprio, ex.: COCO de treino separado.",
     )
     parser.add_argument(
         "--config",
@@ -108,6 +118,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--min-dimension", type=int, help="Menor lado mínimo aceito, em pixels.")
     parser.add_argument("--max-dimension", type=int, help="Maior lado máximo aceito, em pixels.")
     parser.add_argument("--max-aspect-ratio", type=float, help="Proporção máxima largura/altura aceita.")
+    parser.add_argument("--blur-threshold", type=float, help="Nitidez mínima antes do alerta de imagem borrada (padrão: 10).")
+    parser.add_argument("--max-duplicate-pairs", type=int, help="Máximo de pares duplicados listados no relatório, com amostragem espalhada (padrão: 10000; 0 = sem limite).")
     parser.add_argument("--no-json", action="store_true", help="Não gerar relatório JSON.")
     parser.add_argument("--no-html", action="store_true", help="Não gerar relatório HTML.")
     parser.add_argument(
@@ -178,9 +190,64 @@ def _should_fail(report: dict[str, Any], fail_on: str) -> bool:
     return False
 
 
+
+def build_compare_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="dataset-integrity-auditor compare",
+        description="Compara dois relatórios JSON ou baselines e mostra o que mudou.",
+    )
+    parser.add_argument("old", type=Path, help="Relatório ou baseline anterior.")
+    parser.add_argument("new", type=Path, help="Relatório ou baseline atual.")
+    parser.add_argument("--json", type=Path, help="Gravar a comparação em JSON neste caminho.")
+    parser.add_argument("--html", type=Path, help="Gravar a comparação em HTML neste caminho.")
+    parser.add_argument("--csv", type=Path, help="Gravar a comparação em CSV neste caminho.")
+    parser.add_argument(
+        "--fail-on-added",
+        choices=FAIL_ON_VALUES,
+        default="any",
+        help="Quais achados novos geram código 1 (padrão: any).",
+    )
+    return parser
+
+
+def _compare_main(argv: Sequence[str]) -> int:
+    args = build_compare_parser().parse_args(argv)
+    outputs = [path for path in (args.json, args.html, args.csv) if path is not None]
+    try:
+        resolved_outputs = [path.expanduser().resolve() for path in outputs]
+        if len(set(resolved_outputs)) != len(resolved_outputs):
+            raise AuditInputError("Os arquivos de saída precisam de caminhos diferentes.")
+        protected = {args.old.expanduser().resolve(), args.new.expanduser().resolve()}
+        if protected & set(resolved_outputs):
+            raise AuditInputError("A saída não pode sobrescrever os arquivos comparados.")
+        comparison = compare_files(args.old, args.new)
+        if args.json is not None:
+            _write_text(args.json, json.dumps(comparison, ensure_ascii=False, indent=2, allow_nan=False) + "\n")
+        if args.html is not None:
+            _write_text(args.html, render_comparison_html(comparison))
+        if args.csv is not None:
+            _write_text(args.csv, render_comparison_csv(comparison))
+    except AuditInputError as exc:
+        print(f"Erro de entrada: {exc}", file=sys.stderr)
+        return 2
+    except OSError as exc:
+        print(f"Erro ao ler/escrever arquivos: {exc}", file=sys.stderr)
+        return 2
+    print(render_comparison_text(comparison), end="")
+    if args.fail_on_added == "none":
+        return 0
+    return 1 if any(
+        args.fail_on_added == "any" or finding["severity"] == args.fail_on_added
+        for finding in comparison["added"]
+    ) else 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if raw_argv and raw_argv[0] == "compare":
+        return _compare_main(raw_argv[1:])
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
     outputs: list[Path] = []
     if not args.no_json:
@@ -234,6 +301,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             expected_split_proportions=expected_splits,
             split_proportion_tolerance=split_tolerance,
             manifest_path=args.manifest,
+            manifest_default_split=args.manifest_split,
             blank_white_ratio=(
                 args.blank_white_ratio
                 if args.blank_white_ratio is not None
@@ -256,6 +324,16 @@ def main(argv: Sequence[str] | None = None) -> int:
                 args.max_aspect_ratio
                 if args.max_aspect_ratio is not None
                 else config.max_aspect_ratio
+            ),
+            blur_threshold=(
+                args.blur_threshold
+                if args.blur_threshold is not None
+                else config.blur_threshold
+            ),
+            max_reported_duplicate_pairs=(
+                args.max_duplicate_pairs
+                if args.max_duplicate_pairs is not None
+                else config.max_reported_duplicate_pairs
             ),
         )
         baseline = load_baseline(args.baseline) if args.baseline is not None else None

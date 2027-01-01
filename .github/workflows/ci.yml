@@ -50,4 +50,12 @@ jobs:
           code=$?
           set -e
           test "$code" -eq 1
-          python -c "import json; r=json.load(open('/tmp/manifest-report.json')); assert r['input']['type']=='manifest'; assert r['summary']['near_blank_images']==1; assert r['summary']['extreme_resolution_images']==2; assert r['class_quality']['gatos']['near_blank_images']==1"
+          python -c "import json; r=json.load(open('/tmp/manifest-report.json')); assert r['input']['type']=='manifest'; assert r['summary']['near_blank_images']==1; assert r['summary']['blurry_images']==1; assert r['summary']['extreme_resolution_images']==2; assert r['class_quality']['gatos']['near_blank_images']==1"
+          set +e
+          dataset-integrity-auditor /tmp/dataset-integrity-demo/annotations.coco.json --config examples/dataset-audit.toml --json /tmp/coco-report.json --no-html --max-duplicate-pairs 0
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; r=json.load(open('/tmp/coco-report.json')); assert r['input']['format']=='coco-json'; assert r['summary']['total_images']==17"
+          dataset-integrity-auditor compare /tmp/baseline.json /tmp/demo-report.json --json /tmp/comparison.json --html /tmp/comparison.html
+          python -c "import json; c=json.load(open('/tmp/comparison.json')); assert c['summary']['added']['total']==0; assert c['summary']['unchanged']['total']==9"

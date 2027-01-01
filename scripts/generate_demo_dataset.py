@@ -6,19 +6,20 @@ O dataset contém de propósito:
 - duplicata visual entre validation e test;
 - uma imagem corrompida;
 - desbalanceamento e classe ausente em um split;
-- imagem quase em branco, miniatura abaixo do mínimo e faixa com
-  proporção extrema;
-- manifesto CSV equivalente às pastas.
+- imagem quase em branco, borrada, miniatura abaixo do mínimo e faixa
+  com proporção extrema;
+- manifestos CSV, JSONL e COCO equivalentes às pastas.
 """
 
 from __future__ import annotations
 
 import argparse
 import csv
+import json
 import shutil
 from pathlib import Path
 
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFilter
 
 
 def make_image(
@@ -111,6 +112,12 @@ def generate(output: Path, force: bool = False) -> None:
         strip_draw.rectangle((x, 0, x + 15, 15), fill=(240, 120, 40))
     strip_image.save(strip, format="PNG")
 
+    blurred = output / "validation" / "gatos" / "borrada.png"
+    with Image.open(output / "validation" / "gatos" / "gato-val.png") as image:
+        image.convert("RGB").filter(ImageFilter.GaussianBlur(radius=8)).save(
+            blurred, format="PNG"
+        )
+
     # Corrompida: extensão de imagem, conteúdo inválido.
     corrupt = output / "test" / "gatos" / "quebrada.png"
     corrupt.write_bytes(b"isto nao e uma imagem PNG valida")
@@ -131,6 +138,33 @@ def generate(output: Path, force: bool = False) -> None:
         writer = csv.DictWriter(handle, fieldnames=["path", "split", "class"])
         writer.writeheader()
         writer.writerows(rows)
+    with (output / "manifest.jsonl").open("w", encoding="utf-8") as handle:
+        for row in rows:
+            handle.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    categories = [
+        {"id": index, "name": name}
+        for index, name in enumerate(sorted({row["class"] for row in rows}), start=1)
+    ]
+    category_ids = {category["name"]: category["id"] for category in categories}
+    coco = {
+        "images": [
+            {"id": index, "file_name": row["path"], "split": row["split"]}
+            for index, row in enumerate(rows, start=1)
+        ],
+        "annotations": [
+            {
+                "id": index,
+                "image_id": index,
+                "category_id": category_ids[row["class"]],
+            }
+            for index, row in enumerate(rows, start=1)
+        ],
+        "categories": categories,
+    }
+    (output / "annotations.coco.json").write_text(
+        json.dumps(coco, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+    )
 
 
 def main() -> int:

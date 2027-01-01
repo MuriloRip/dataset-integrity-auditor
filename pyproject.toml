@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dataset-integrity-auditor"
-version = "4.0.0"
+version = "5.0.0"
 description = "Auditor local de integridade para datasets de classificação de imagens: corrupção, duplicatas, vazamento entre splits e desbalanceamento."
 readme = "README.md"
 requires-python = ">=3.10"

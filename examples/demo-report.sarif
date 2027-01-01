@@ -6,9 +6,22 @@
       "tool": {
         "driver": {
           "name": "Dataset Integrity Auditor",
-          "version": "4.0.0",
+          "version": "5.0.0",
           "informationUri": "https://github.com/MuriloRip/dataset-integrity-auditor",
           "rules": [
+            {
+              "id": "blurry_image",
+              "name": "BlurryImage",
+              "shortDescription": {
+                "text": "Imagem possivelmente borrada"
+              },
+              "fullDescription": {
+                "text": "Nitidez por energia de gradiente abaixo do limiar configurado."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
             {
               "id": "class_imbalance",
               "name": "ClassImbalance",
@@ -191,6 +204,39 @@
               "representative": "test/cachorros/cachorro-quase-igual.png",
               "pair_count": 1,
               "max_distance": 0
+            }
+          }
+        },
+        {
+          "ruleId": "blurry_image",
+          "level": "warning",
+          "message": {
+            "text": "Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "validation/gatos/borrada.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [
+              "validation/gatos/borrada.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "split": "val",
+              "class_name": "gatos",
+              "sharpness_score": 5.5009,
+              "blur_threshold": 10.0,
+              "luminance_stddev": 32.5609
             }
           }
         },
