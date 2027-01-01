@@ -4,6 +4,10 @@ Auditor local de integridade para datasets de classificação de imagens.
 
 Um dataset pode parecer pronto e ainda assim produzir uma métrica falsa: a mesma imagem aparece no treino e no teste, uma foto quase idêntica vaza entre splits, arquivos corrompidos quebram o pipeline e uma classe domina as outras. O **Dataset Integrity Auditor** encontra esses problemas antes do treino, sem enviar imagens para a nuvem e sem tentar corrigir o dataset automaticamente.
 
+![Relatório HTML gerado a partir do dataset sintético, com 13 imagens, 1 corrompida, vazamentos exato e visual, tabela de splits e achados críticos](docs/assets/relatorio-html.png)
+
+![Diagrama do fluxo: dataset com train, val e test passa pela auditoria com SHA-256, dHash, EXIF e contagem de splits, e gera relatórios HTML, JSON, CSV e SARIF](docs/assets/fluxo-auditoria.png)
+
 ## Para quem é
 
 Para quem treina ou avalia modelo de classificação de imagem e organiza os dados assim:
@@ -180,6 +184,8 @@ dataset-integrity-auditor examples/synthetic-dataset \
 ```
 
 Sem `--write-baseline`, o comando retorna código `1`, porque o dataset de demonstração contém problemas intencionais. Com `--write-baseline`, ele grava o baseline e retorna `0`.
+
+![Terminal executando a auditoria no dataset sintético: 13 imagens, 12 válidas, 1 corrompida, 3 achados críticos, 1 alerta e código de saída 1](docs/assets/terminal-demo.png)
 
 As imagens sintéticas são geradas localmente e ficam fora do Git. Para recriar o mesmo diretório depois, use `--force`; ele só apaga diretório criado por esse script. Relatórios de demonstração versionados:
 
