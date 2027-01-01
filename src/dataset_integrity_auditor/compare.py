@@ -57,7 +57,14 @@ def load_snapshot(path: Path) -> dict[str, Any]:
             raise AuditInputError(
                 f"{path.name}: achado sem severity/kind válido não dá para comparar."
             )
-        fingerprint = item.get("fingerprint") or finding_fingerprint(finding)
+        # Relatório completo traz detalhes: recalcular normaliza fingerprints
+        # antigos que incluíam cluster_id ordinal. Baseline não traz
+        # detalhes, então usa o fingerprint gravado.
+        fingerprint = (
+            finding_fingerprint(finding)
+            if item.get("details")
+            else item.get("fingerprint") or finding_fingerprint(finding)
+        )
         if not isinstance(fingerprint, str) or not fingerprint:
             raise AuditInputError(f"{path.name}: fingerprint inválido.")
         if fingerprint in findings:

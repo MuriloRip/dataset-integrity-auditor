@@ -3,6 +3,30 @@
 Todas as mudanças relevantes deste projeto serão registradas aqui.
 O formato segue, de forma simplificada, o Keep a Changelog e o versionamento semântico.
 
+## [6.0.0] - 2027-01-01
+
+### Adicionado
+
+- Hash visual robusto multivista para cópia recortada ou girada gravada nos pixels: pHash DCT de recortes centrais de 100%, 80% e 64%, rotações de 90 graus e vista alinhada pelo eixo principal, com limiar conservador padrão de 2 em 64 bits e trava de histograma de brilho. Só conta par que o dHash perdeu. Desligável com `--no-robust-hash`/`robust_visual_hash = false`; limiar em `--robust-hash-threshold`/`robust_hash_threshold`.
+- Estatísticas de clusters e pares sem materializar todos os pares: contagem por multiplicidade dos grupos de hash, duas passadas para resumo por cluster e amostra do relatório escolhida por ordinal. `--max-duplicate-pairs 0` continua listando todos, por pedido explícito.
+- CI em Ubuntu, Windows e macOS, Python 3.10–3.12, com smoke test multiplataforma.
+- Dataset sintético ganhou cópia recortada e girada entre validation e test.
+
+### Corrigido
+
+- Imagem corrompida fora da pasta do manifesto não quebra mais a auditoria sem relatório.
+- Saída da CLI não pode sobrescrever imagem listada no manifesto.
+- Manifesto com caminho absoluto, `..`, link simbólico ou imagem fora da pasta exige opt-in explícito `--allow-external-manifest-paths`/`allow_external_manifest_paths = true`. Externa autorizada ganha `report_path` estável e único em `@external/<resumo>/<arquivo>`, sem expor caminho absoluto nem colidir nomes iguais.
+- Imagem gigante é barrada pelo cabeçalho, antes de decodificar, quando passa do limite de pixels do Pillow.
+- dHash compõe transparência sobre branco, igual às métricas de qualidade e ao hash robusto.
+- Fingerprint da baseline não inclui mais o `cluster_id` ordinal; inserir outro cluster não transforma achado conhecido em novo. Baseline antiga de achado visual deve ser regravada.
+- SARIF faz percent-encoding da URI e marca achado conhecido da baseline com `suppressions` externa aceita.
+
+### Alterado
+
+- Schema do relatório JSON atualizado para `6.0`, com hashes robustos e histograma no inventário, método por par, contagens por método e estatísticas de cluster por dHash/robusto.
+- Manifesto externo que antes era aceito em silêncio agora precisa do opt-in acima.
+
 ## [5.0.0] - 2027-01-01
 
 ### Adicionado

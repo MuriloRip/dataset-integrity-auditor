@@ -7,6 +7,7 @@ import html
 import io
 import json
 from typing import Any
+from urllib.parse import quote
 
 
 def _esc(value: Any) -> str:
@@ -118,8 +119,10 @@ def render_html(report: dict[str, Any]) -> str:
                 "<article class='finding'>"
                 f"<div><code>{_esc(cluster['id'])}</code> · {_esc(cluster['count'])} imagens · {_esc(scope)}</div>"
                 f"<p>Representante: <code>{_esc(cluster['representative'])}</code> · "
-                f"pares próximos: {_esc(cluster['pair_count'])} · "
-                f"distância dHash mín/máx: {_esc(cluster['min_distance'])}/{_esc(cluster['max_distance'])}</p>"
+                f"pares próximos: {_esc(cluster['pair_count'])} "
+                f"(dHash {_esc(cluster.get('dhash_pair_count', cluster['pair_count']))}, "
+                f"robusto {_esc(cluster.get('robust_pair_count', 0))}) · "
+                f"distância mín/máx: {_esc(cluster['min_distance'])}/{_esc(cluster['max_distance'])}</p>"
                 f"<ul class='paths'>{members}</ul>"
                 "</article>"
             )
@@ -220,7 +223,7 @@ footer {{ color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6;
   <pre>{config_json}</pre>
 
   <footer>
-    Duplicata visual usa dHash e é probabilística: imagens parecidas podem ser legítimas, e recortes/rotação fortes podem escapar.
+    Duplicata visual usa dHash e hash robusto multivista e é probabilística: imagens parecidas podem ser legítimas, e recorte/rotação fora das vistas calibradas pode escapar.
     Este relatório não prova que o dataset está semanticamente correto; ele verifica integridade estrutural e vazamento detectável por hash.
   </footer>
 </main>
@@ -273,8 +276,8 @@ _RULE_TEXT = {
     "corrupt_image": ("Imagem corrompida ou ilegível", "Arquivo de imagem que não pôde ser decodificado."),
     "exact_duplicate": ("Duplicata exata", "Mesmo conteúdo byte a byte dentro de um split."),
     "exact_leakage": ("Vazamento exato entre splits", "Mesma imagem em splits diferentes."),
-    "visual_duplicate": ("Duplicata visual provável", "Imagens quase idênticas dentro de um split, por dHash."),
-    "visual_leakage": ("Possível vazamento visual entre splits", "Imagens quase idênticas em splits diferentes, por dHash."),
+    "visual_duplicate": ("Duplicata visual provável", "Imagens quase idênticas dentro de um split, por dHash ou hash robusto."),
+    "visual_leakage": ("Possível vazamento visual entre splits", "Imagens quase idênticas em splits diferentes, por dHash ou hash robusto."),
     "missing_class": ("Classe ausente em split", "Split sem imagem válida de uma classe presente no dataset."),
     "class_imbalance": ("Desbalanceamento de classes", "Razão entre maior e menor classe acima do limiar."),
     "split_proportion_mismatch": ("Proporção de split fora do esperado", "Participação do split nas imagens válidas fora da tolerância configurada."),
@@ -333,7 +336,9 @@ def render_sarif(report: dict[str, Any]) -> str:
             "locations": [
                 {
                     "physicalLocation": {
-                        "artifactLocation": {"uri": uri},
+                        "artifactLocation": {
+                            "uri": quote(uri, safe="/")
+                        },
                     }
                 }
             ],
@@ -347,6 +352,14 @@ def render_sarif(report: dict[str, Any]) -> str:
                 "details": details,
             },
         }
+        if finding.get("known_in_baseline"):
+            result["suppressions"] = [
+                {
+                    "kind": "external",
+                    "status": "accepted",
+                    "justification": "Achado conhecido registrado na baseline.",
+                }
+            ]
         results.append(result)
 
     sarif = {

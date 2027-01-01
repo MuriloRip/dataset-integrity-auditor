@@ -4,9 +4,9 @@ Auditor local de integridade para datasets de classificação de imagens.
 
 Um dataset pode parecer pronto e ainda assim produzir uma métrica falsa: a mesma imagem aparece no treino e no teste, uma foto quase idêntica vaza entre splits, arquivos corrompidos quebram o pipeline e uma classe domina as outras. O **Dataset Integrity Auditor** encontra esses problemas antes do treino, sem enviar imagens para a nuvem e sem tentar corrigir o dataset automaticamente.
 
-![Relatório HTML gerado a partir do dataset sintético, com 17 imagens, 1 corrompida, vazamentos exato e visual, tabela de splits e achados críticos](docs/assets/relatorio-html.png)
+![Relatório HTML gerado a partir do dataset sintético, com 18 imagens, 1 corrompida, vazamentos exato e visual, tabela de splits e achados críticos](docs/assets/relatorio-html.png)
 
-![Diagrama do fluxo: dataset em pastas ou manifesto passa pela auditoria com SHA-256, dHash, EXIF, qualidade, borrão e contagem de splits, e gera relatórios HTML, JSON, CSV e SARIF](docs/assets/fluxo-auditoria.png)
+![Diagrama do fluxo: dataset em pastas ou manifesto passa pela auditoria com SHA-256, dHash, hash robusto, EXIF, qualidade, borrão e contagem de splits, e gera relatórios HTML, JSON, CSV e SARIF](docs/assets/fluxo-auditoria.png)
 
 ## Para quem é
 
@@ -54,13 +54,14 @@ Também importa exportações comuns, sem adivinhar o que a exportação não di
 - **Label Studio** (`.json`): lê `data.image`, `data.split` opcional e o rótulo de `choices`/`labels`.
 - **CVAT** (`.xml`): lê `<image name="..." subset="...">` e o `label` de `tag`/`box`.
 
-Imagem com mais de um rótulo é recusada, porque este auditor é de classificação com um rótulo por imagem. Caminho remoto `http(s)` também é recusado: baixe as imagens e aponte para os arquivos locais. Se o split não estiver na exportação nem no caminho, a ferramenta para e diz isso, em vez de inventar um split. Para exportação separada por split, informe explicitamente com `--manifest-split train` (ou `val`/`test`); se isso conflitar com o split da exportação ou do caminho, é erro de entrada.
+Imagem com mais de um rótulo é recusada, porque este auditor é de classificação com um rótulo por imagem. Caminho remoto `http(s)` também é recusado: baixe as imagens e aponte para os arquivos locais. Caminho absoluto, com `..`, por link simbólico ou para fora da pasta do manifesto também é recusado por padrão; se o dataset é seu e você quer permitir, use `--allow-external-manifest-paths`. Nesse caso o relatório usa nome estável `@external/<resumo>/<arquivo>`, sem expor o caminho absoluto e sem colidir externas com o mesmo nome. Se o split não estiver na exportação nem no caminho, a ferramenta para e diz isso, em vez de inventar um split. Para exportação separada por split, informe explicitamente com `--manifest-split train` (ou `val`/`test`); se isso conflitar com o split da exportação ou do caminho, é erro de entrada.
 
 ## O que ele verifica
 
 - Imagens corrompidas ou ilegíveis.
 - Duplicatas exatas por SHA-256.
 - Duplicatas visuais prováveis por dHash, com limiar configurável e orientação EXIF aplicada antes do hash.
+- Cópia recortada ou girada gravada nos pixels, por hash robusto multivista conservador, desligável com `--no-robust-hash`.
 - Vazamento exato ou visual entre splits diferentes.
 - Contagem de imagens por split e por classe.
 - Desbalanceamento por classe e classe ausente em split.
@@ -69,7 +70,7 @@ Imagem com mais de um rótulo é recusada, porque este auditor é de classifica�
 - Imagem possivelmente borrada, por energia de gradiente abaixo do limiar configurável.
 - Resolução extrema: lado abaixo do mínimo, acima do máximo ou proporção largura/altura exagerada.
 - Qualidade resumida por classe: contagens por split, faixa de tamanho, brilho médio e quantas imagens caíram em cada alerta.
-- Clusters de duplicatas visuais com representante e distâncias, para revisar grupo grande sem ler par por par.
+- Clusters de duplicatas visuais com representante, contagem por método e distâncias, calculados sem materializar todos os pares quando a lista do relatório é limitada.
 - Relatório JSON estruturado para automação.
 - Relatório HTML autocontido para leitura humana.
 - CSV opcional, uma linha por achado.
@@ -135,7 +136,10 @@ dataset-integrity-auditor ./dataset --phash-threshold 5 --imbalance-ratio 3.0
 - `--min-dimension 32` e `--max-dimension 8192`: menor e maior lado aceitos, em pixels.
 - `--max-aspect-ratio 10`: proporção largura/altura máxima aceita.
 - `--blur-threshold 10`: nitidez mínima antes do alerta `blurry_image`. Menor deixa passar mais; `0` desliga na prática.
-- `--max-duplicate-pairs 10000`: máximo de pares visuais listados em `visual_duplicate_pairs`, amostrados de forma espalhada e determinística. `0` lista todos. Grupos, clusters e achados sempre usam todos os pares.
+- `--max-duplicate-pairs 10000`: máximo de pares visuais listados em `visual_duplicate_pairs`, amostrados de forma espalhada e determinística. `0` lista todos. Grupos, clusters e achados usam a contagem completa por multiplicidade, sem montar a lista inteira de pares só para resumir.
+- `--robust-hash` / `--no-robust-hash`: liga ou desliga o hash visual adicional para recorte/rotação. Padrão: ligado.
+- `--robust-hash-threshold 2`: distância máxima do hash robusto, de 0 a 16. O padrão é conservador; subir aumenta falso positivo.
+- `--allow-external-manifest-paths`: permite manifesto apontando para caminho absoluto, `..`, link simbólico ou fora da pasta do manifesto. Sem isso, é erro de entrada.
 - `--no-json` e `--no-html`: desliga a geração de um dos relatórios.
 - `--version`: mostra a versão instalada.
 
@@ -156,6 +160,9 @@ max_image_dimension = 8192
 max_aspect_ratio = 10.0
 blur_threshold = 10.0
 max_reported_duplicate_pairs = 10000
+robust_visual_hash = true
+robust_hash_threshold = 2
+allow_external_manifest_paths = false
 
 [expected_split_proportions]
 train = 0.7
@@ -197,7 +204,7 @@ dataset-integrity-auditor ./dataset --baseline baseline.json --csv audit.csv
 
 Achado conhecido continua aparecendo no JSON, HTML e CSV, marcado como conhecido. Ele só não reprova. Achado novo reprova conforme `--fail-on`. Achado que sumiu aparece como resolvido no relatório.
 
-O fingerprint do achado usa severidade, tipo, caminhos e detalhes. Se o grupo muda de caminho ou de composição, ele conta como achado novo e o antigo como resolvido. Revise antes de regravar o baseline; baseline não é lixeira.
+O fingerprint do achado usa severidade, tipo, caminhos e detalhes, sem o `cluster_id` ordinal de apresentação: inserir outro cluster antes não transforma achado conhecido em novo. Se o grupo muda de caminho ou de composição, ele conta como achado novo e o antigo como resolvido. Revise antes de regravar o baseline; baseline não é lixeira.
 
 ### Comparar duas auditorias
 
@@ -210,7 +217,7 @@ dataset-integrity-auditor compare relatorio-antigo.json relatorio-novo.json \
 
 A saída separa achados **novos**, **resolvidos** e que **continuam**, pelo mesmo fingerprint do baseline, e mostra as métricas do resumo que mudaram. Código de saída: `1` se houver achado novo no critério de `--fail-on-added` (padrão: qualquer um), `0` se não houver, `2` para arquivo inválido. Baseline pode ser comparado com relatório completo e vice-versa.
 
-Grave os relatórios fora do dataset. A CLI recusa caminho de saída dentro da pasta auditada, para o relatório não virar parte dos dados nem sobrescrever uma imagem.
+Grave os relatórios fora do dataset. A CLI recusa caminho de saída dentro da pasta auditada e também recusa sobrescrever manifesto, configuração, baseline ou qualquer imagem listada no manifesto.
 
 ## Códigos de saída
 
@@ -230,7 +237,7 @@ Se houver vazamento, corrupção, duplicata ou desbalanceamento no limiar ou aci
 
 ## Exemplo sintético reproduzível
 
-O repositório inclui um gerador de dataset sintético. Ele não baixa dados e cria, de propósito, vazamento exato, duplicata visual, imagem corrompida, desbalanceamento, imagem em branco, borrada, miniatura e faixa de proporção extrema. Também gera `manifest.csv`, `manifest.jsonl` e `annotations.coco.json` equivalentes às pastas.
+O repositório inclui um gerador de dataset sintético. Ele não baixa dados e cria, de propósito, vazamento exato, duplicata visual, cópia recortada e girada, imagem corrompida, desbalanceamento, imagem em branco, borrada, miniatura e faixa de proporção extrema. Também gera `manifest.csv`, `manifest.jsonl` e `annotations.coco.json` equivalentes às pastas.
 
 ```bash
 python scripts/generate_demo_dataset.py \
@@ -253,7 +260,7 @@ dataset-integrity-auditor compare \
 
 Sem `--write-baseline`, o comando retorna código `1`, porque o dataset de demonstração contém problemas intencionais. Com `--write-baseline`, ele grava o baseline e retorna `0`.
 
-![Terminal executando a auditoria no dataset sintético: 17 imagens, 16 válidas, 1 corrompida, 3 achados críticos, 6 alertas e código de saída 1](docs/assets/terminal-demo.png)
+![Terminal executando a auditoria no dataset sintético: 18 imagens, 17 válidas, 1 corrompida, 4 achados críticos, 6 alertas e código de saída 1](docs/assets/terminal-demo.png)
 
 As imagens sintéticas são geradas localmente e ficam fora do Git. Para recriar o mesmo diretório depois, use `--force`; ele só apaga diretório criado por esse script. Relatórios de demonstração versionados:
 
@@ -275,7 +282,7 @@ O JSON contém, entre outros campos:
 - `splits`: contagens por split, classes, razão de desbalanceamento e classes ausentes.
 - `corrupt_images`: arquivos ilegíveis e erro encontrado.
 - `exact_duplicate_groups`: grupos com o mesmo SHA-256.
-- `visual_duplicate_groups` e `visual_duplicate_pairs`: grupos e pares por dHash.
+- `visual_duplicate_groups` e `visual_duplicate_pairs`: grupos e pares por dHash ou hash robusto; cada par traz `method`.
 - `visual_duplicate_clusters`: os mesmos grupos resumidos com representante, membros, pares e distâncias.
 - `splits`: também traz `proportion`, `expected_proportion` e `proportion_difference`.
 - `input`: se a entrada foi pasta ou manifesto, com formato detectado, nome e número de itens.
@@ -283,8 +290,8 @@ O JSON contém, entre outros campos:
 - `leakage`: vazamentos exatos e visuais separados.
 - `findings`: achados com severidade, tipo, mensagem, caminhos, fingerprint e marca de baseline.
 - `baseline`: conhecidos, novos e resolvidos quando um baseline é usado.
-- `images`: inventário com caminho relativo, split, classe, tamanho, SHA-256, dimensões, dHash, métricas de brilho e `sharpness_score`.
-- `summary.visual_duplicate_pairs_total`, `visual_duplicate_pairs_reported` e `visual_duplicate_pairs_truncated`: quantos pares existem, quantos foram listados e se houve amostragem.
+- `images`: inventário com caminho relativo, split, classe, tamanho, SHA-256, dimensões, dHash, hashes robustos, histograma de brilho, métricas de brilho e `sharpness_score`.
+- `summary.visual_duplicate_pairs_total`, `dhash_duplicate_pairs_total`, `robust_duplicate_pairs_total`, `visual_duplicate_pairs_reported` e `visual_duplicate_pairs_truncated`: quantos pares existem por método, quantos foram listados e se houve amostragem.
 
 O relatório não grava o caminho absoluto do dataset; `dataset_root` traz só o nome da pasta.
 
@@ -294,7 +301,7 @@ O HTML é um único arquivo, sem JavaScript e sem dependência externa. Ele pode
 
 ### SARIF
 
-Com `--sarif`, cada achado vira um resultado SARIF 2.1.0 com regra própria, nível `error` para crítico e `warning` para alerta, localização no primeiro caminho do achado e fingerprint estável em `partialFingerprints`. Achado sem caminho próprio, como proporção de split, aponta para o diretório do split e leva os detalhes em `properties`.
+Com `--sarif`, cada achado vira um resultado SARIF 2.1.0 com regra própria, nível `error` para crítico e `warning` para alerta, localização no primeiro caminho do achado com percent-encoding de URI e fingerprint estável em `partialFingerprints`. Achado conhecido da baseline leva `suppressions` externa aceita. Achado sem caminho próprio, como proporção de split, aponta para o diretório do split e leva os detalhes em `properties`.
 
 ### CSV
 
@@ -305,6 +312,8 @@ Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos
 - **Local por padrão:** nenhuma imagem sai da máquina. Isso importa porque dataset costuma conter dado sensível ou licenciado.
 - **SHA-256 para duplicata exata:** prova byte a byte, sem ambiguidade.
 - **dHash para duplicata visual:** rápido, explicável e suficiente para detectar cópia com leve mudança de brilho/compressão. Não é reconhecimento semântico.
+- **Hash robusto multivista:** pHash DCT de recortes centrais de 100%, 80% e 64%, rotações de 90 graus e vista alinhada pelo eixo principal. Só entra como par adicional quando o dHash perdeu, com limiar padrão de 2 em 64 bits e trava de histograma de brilho. É calibração conservadora, não prova semântica; desligue com `--no-robust-hash` se o seu dataset tiver muitas imagens padronizadas.
+- **Estatística sem lista de pares:** contagem, distância média/mínima/máxima, pares entre splits e representante do cluster são calculados por multiplicidade dos grupos de hash em duas passadas. A amostra do relatório é escolhida por ordinal; só `--max-duplicate-pairs 0` materializa todos os pares, porque foi o pedido.
 - **EXIF antes do hash:** foto de celular costuma vir girada só no metadado. A orientação é aplicada antes de medir e hashear, senão a mesma foto em pé e deitada pareceria duas imagens diferentes.
 - **Relatório antes de correção:** a ferramenta aponta; quem decide apagar, mover ou manter é o dono do dataset. Correção automática destruiria evidência e poderia remover exemplo legítimo.
 - **Exit code como contrato:** a CLI foi desenhada para CI, não só para leitura humana.
@@ -314,17 +323,19 @@ Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos
 ## Limites honestos
 
 - dHash pode gerar falso positivo em imagens muito parecidas por natureza, como fundo branco, documentos ou objetos padronizados.
-- dHash pode não detectar recorte forte, rotação gravada nos pixels, espelhamento agressivo, colagem ou mudança semântica. Rotação só no EXIF é corrigida antes do hash.
+- Recorte fora do centro, recorte abaixo de 64%, espelhamento, colagem, troca de fundo ou mudança semântica podem escapar dos dois hashes. Rotação só no EXIF é corrigida antes do hash; rotação gravada é coberta nas vistas de 90 graus e, quando o eixo principal é estável, na vista alinhada.
+- Hash robusto pode gerar falso positivo em imagem padronizada, simétrica ou com pouco conteúdo. O limiar padrão é baixo e há trava de histograma, mas confira o cluster antes de apagar qualquer coisa.
 - A ferramenta não verifica se o rótulo está correto. Uma imagem de cachorro dentro de `gatos/` continua sendo problema humano ou de outro validador.
-- A ferramenta não prova ausência total de vazamento; ela prova os vazamentos detectáveis por hash exato e dHash no limiar escolhido.
+- A ferramenta não prova ausência total de vazamento; ela prova os vazamentos detectáveis por hash exato, dHash e hash robusto nos limiares escolhidos.
 - Arquivos dentro dos splits fora das extensões suportadas são ignorados e contados em `summary.ignored_files`. Arquivos soltos na raiz do dataset não entram na auditoria.
 - Qualidade de imagem é medida em miniatura de até 256px em tons de cinza, com transparência composta sobre branco. É alerta para revisar, não prova de imagem inútil: documento escaneado, produto em fundo branco e máscara legítima podem cair nele. Ajuste os limiares ou desligue `image_quality`/`resolution`.
 - Borrão usa energia média do gradiente na mesma miniatura. Foto naturalmente suave, fundo desfocado intencional e imagem pequena ampliada podem cair no alerta; imagem com textura forte pode estar borrada e passar. Compare o `sharpness_score` dentro do próprio dataset e ajuste `--blur-threshold` ou desligue a regra `blur`.
 - Em GIF/WebP animado, o dHash usa o quadro que o Pillow entrega ao abrir o arquivo; os outros quadros não são comparados.
 - Grupo visual é transitivo: se A parece com B e B parece com C, os três caem no mesmo grupo, mesmo que A e C estejam acima do limiar entre si. Confira os pares em `visual_duplicate_pairs`.
-- Imagem acima do limite de pixels do Pillow é tratada como ilegível, em vez de ser decodificada sem limite.
+- Imagem acima do limite de pixels do Pillow é barrada pelo cabeçalho, antes de decodificar, e entra como ilegível.
 - Com limiar visual acima de 10, a comparação volta a varrer todos os pares de hashes únicos. Limiar alto também aumenta falso positivo; use com motivo.
-- Se houver milhares de imagens visualmente iguais, a lista de pares do relatório é limitada por padrão a 10.000 pares amostrados de forma espalhada. O total real fica em `summary.visual_duplicate_pairs_total`; grupos, clusters e achados não são amostrados. Use `--max-duplicate-pairs 0` só se você realmente quer todos os pares no arquivo.
+- Se houver milhares de imagens visualmente iguais, a lista de pares do relatório é limitada por padrão a 10.000 pares amostrados de forma espalhada, sem materializar todos os pares para contar ou resumir o cluster. O total real fica em `summary.visual_duplicate_pairs_total`. Use `--max-duplicate-pairs 0` só se você realmente quer todos os pares no arquivo; aí a lista inteira é gerada por pedido explícito.
+- Manifesto externo autorizado continua sendo leitura de arquivo local escolhido por você. Não use `--allow-external-manifest-paths` com manifesto de origem não confiável.
 
 Extensões suportadas: `.bmp`, `.gif`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff` e `.webp`.
 
@@ -342,7 +353,7 @@ ruff check src tests scripts
 mypy src/dataset_integrity_auditor
 ```
 
-O workflow em `.github/workflows/ci.yml` roda lint, typecheck, testes em Python 3.10–3.12 e um smoke test do dataset sintético.
+O workflow em `.github/workflows/ci.yml` roda testes e smoke test em Ubuntu, Windows e macOS, Python 3.10–3.12; lint e typecheck rodam no Ubuntu com Python 3.12.
 
 Para contribuir, veja `CONTRIBUTING.md`. Para relatar problema de segurança, veja `SECURITY.md`.
 

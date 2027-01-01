@@ -19,6 +19,7 @@ from .compare import (
     render_comparison_text,
 )
 from .config import FAIL_ON_VALUES, load_config
+from .manifest import load_manifest
 from .report import render_csv, render_html, render_sarif
 
 
@@ -120,6 +121,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-aspect-ratio", type=float, help="Proporção máxima largura/altura aceita.")
     parser.add_argument("--blur-threshold", type=float, help="Nitidez mínima antes do alerta de imagem borrada (padrão: 10).")
     parser.add_argument("--max-duplicate-pairs", type=int, help="Máximo de pares duplicados listados no relatório, com amostragem espalhada (padrão: 10000; 0 = sem limite).")
+    parser.add_argument("--robust-hash", action=argparse.BooleanOptionalAction, default=None, help="Hash visual adicional para recorte/rotação gravada nos pixels (padrão: ligado; desligue com --no-robust-hash).")
+    parser.add_argument("--robust-hash-threshold", type=int, help="Distância máxima do hash robusto (0-16; padrão conservador: 2).")
+    parser.add_argument("--allow-external-manifest-paths", action="store_true", default=None, help="Permite manifesto com caminho absoluto, '..', link simbólico ou imagem fora da pasta do manifesto.")
     parser.add_argument("--no-json", action="store_true", help="Não gerar relatório JSON.")
     parser.add_argument("--no-html", action="store_true", help="Não gerar relatório HTML.")
     parser.add_argument(
@@ -140,7 +144,7 @@ def _validate_outputs(
     protected = {path.expanduser().resolve() for path in protected_files}
     for output in resolved_outputs:
         if output in protected:
-            raise AuditInputError("A saída não pode sobrescrever manifesto, configuração ou baseline.")
+            raise AuditInputError("A saída não pode sobrescrever manifesto, configuração, baseline ou imagem auditada.")
         if resolved_dataset.is_dir() and (
             output == resolved_dataset or resolved_dataset in output.parents
         ):
@@ -264,12 +268,28 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.baseline is not None and args.write_baseline is not None:
             raise AuditInputError("Use --baseline ou --write-baseline, não os dois.")
-        _validate_outputs(
-            args.dataset,
-            outputs,
-            [path for path in (args.dataset, args.manifest, args.config, args.baseline) if path],
-        )
         config = load_config(args.config)
+        allow_external = (
+            args.allow_external_manifest_paths
+            if args.allow_external_manifest_paths is not None
+            else config.allow_external_manifest_paths
+        )
+        manifest_file = args.manifest
+        if manifest_file is None and args.dataset.expanduser().is_file():
+            manifest_file = args.dataset
+        protected_files = [
+            path
+            for path in (args.dataset, args.manifest, args.config, args.baseline)
+            if path
+        ]
+        if manifest_file is not None:
+            entries = load_manifest(
+                manifest_file,
+                args.manifest_split,
+                allow_external_paths=allow_external,
+            )
+            protected_files.extend(entry.resolved_path for entry in entries)
+        _validate_outputs(args.dataset, outputs, protected_files)
         threshold = (
             args.phash_threshold
             if args.phash_threshold is not None
@@ -335,6 +355,17 @@ def main(argv: Sequence[str] | None = None) -> int:
                 if args.max_duplicate_pairs is not None
                 else config.max_reported_duplicate_pairs
             ),
+            robust_visual_hash=(
+                args.robust_hash
+                if args.robust_hash is not None
+                else config.robust_visual_hash
+            ),
+            robust_hash_threshold=(
+                args.robust_hash_threshold
+                if args.robust_hash_threshold is not None
+                else config.robust_hash_threshold
+            ),
+            allow_external_manifest_paths=allow_external,
         )
         baseline = load_baseline(args.baseline) if args.baseline is not None else None
         apply_baseline(report, baseline)

@@ -1,19 +1,19 @@
 {
   "schema_version": "1.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "5.0.0",
-  "generated_at": "2027-01-01T16:38:27.735157+00:00",
+  "tool_version": "6.0.0",
+  "generated_at": "2027-01-01T16:49:58.804359+00:00",
   "old": {
     "name": "demo-baseline.json",
     "kind": "baseline",
     "schema_version": "1.0",
-    "tool_version": "5.0.0"
+    "tool_version": "6.0.0"
   },
   "new": {
     "name": "demo-report.json",
     "kind": "report",
-    "schema_version": "5.0",
-    "tool_version": "5.0.0"
+    "schema_version": "6.0",
+    "tool_version": "6.0.0"
   },
   "summary": {
     "added": {
@@ -29,17 +29,18 @@
       "by_kind": {}
     },
     "unchanged": {
-      "total": 9,
-      "critical": 3,
+      "total": 10,
+      "critical": 4,
       "warning": 6,
       "by_kind": {
         "blurry_image": 1,
-        "class_imbalance": 2,
+        "class_imbalance": 1,
         "corrupt_image": 1,
         "exact_leakage": 1,
         "extreme_resolution": 2,
         "near_blank_image": 1,
-        "visual_leakage": 1
+        "split_proportion_mismatch": 1,
+        "visual_leakage": 2
       }
     },
     "net_change": 0
@@ -83,8 +84,8 @@
       "kind": "visual_leakage",
       "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val.",
       "paths": [
-        "validation/cachorros/cachorro-val.png",
-        "test/cachorros/cachorro-quase-igual.png"
+        "test/cachorros/cachorro-quase-igual.png",
+        "validation/cachorros/cachorro-val.png"
       ],
       "details": {
         "splits": [
@@ -92,12 +93,41 @@
           "val"
         ],
         "threshold": 5,
+        "robust_threshold": 2,
         "cluster_id": "cluster-001",
         "representative": "test/cachorros/cachorro-quase-igual.png",
         "pair_count": 1,
+        "dhash_pair_count": 1,
+        "robust_pair_count": 0,
+        "cross_split_pair_count": 1,
         "max_distance": 0
       },
-      "fingerprint": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd"
+      "fingerprint": "1ffdc9c63de3434a8849bafc1cc837476a7b8ccdab52c5c4d5925b4386d7d6d2"
+    },
+    {
+      "severity": "critical",
+      "kind": "visual_leakage",
+      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val.",
+      "paths": [
+        "test/gatos/gato-recortado-girado.png",
+        "validation/gatos/gato-val.png"
+      ],
+      "details": {
+        "splits": [
+          "test",
+          "val"
+        ],
+        "threshold": 5,
+        "robust_threshold": 2,
+        "cluster_id": "cluster-002",
+        "representative": "test/gatos/gato-recortado-girado.png",
+        "pair_count": 1,
+        "dhash_pair_count": 0,
+        "robust_pair_count": 1,
+        "cross_split_pair_count": 1,
+        "max_distance": 0
+      },
+      "fingerprint": "20cd3cc0090be2c4c8a645de1171ad189c173833e011c05005004b65f49d2b55"
     },
     {
       "severity": "warning",
@@ -114,21 +144,6 @@
         "luminance_stddev": 32.5609
       },
       "fingerprint": "1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290"
-    },
-    {
-      "severity": "warning",
-      "kind": "class_imbalance",
-      "message": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x).",
-      "paths": [],
-      "details": {
-        "split": "test",
-        "ratio": 3.0,
-        "classes": {
-          "cachorros": 3,
-          "gatos": 1
-        }
-      },
-      "fingerprint": "20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72"
     },
     {
       "severity": "warning",
@@ -199,6 +214,22 @@
         "near_white_ratio": 1.0
       },
       "fingerprint": "41e271cb661776d420d488e3d6670e824e35dae8d18036fcb60c1860a7cf0a07"
+    },
+    {
+      "severity": "warning",
+      "kind": "split_proportion_mismatch",
+      "message": "Split train tem 47.1% das imagens válidas, mas o esperado é 60.0% (tolerância de 10.0%).",
+      "paths": [],
+      "details": {
+        "split": "train",
+        "expected_proportion": 0.6,
+        "actual_proportion": 0.4706,
+        "difference": -0.1294,
+        "tolerance": 0.1,
+        "valid_images": 8,
+        "total_valid_images": 17
+      },
+      "fingerprint": "5eb1f7b86e600896bf54af92d3a4faed195c82e2b15a4c3e743de95ad8703fd5"
     }
   ],
   "metric_deltas": {}

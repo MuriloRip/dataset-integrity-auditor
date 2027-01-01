@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 from collections import Counter, defaultdict
+from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
@@ -53,8 +54,12 @@ def _safe_error(exc: BaseException, root: Path, path: Path) -> str:
     """Remove caminhos absolutos das mensagens que vão para o relatório."""
 
     message = str(exc)
+    try:
+        replacement = path.relative_to(root).as_posix()
+    except ValueError:
+        replacement = path.name
     for candidate in (str(path), str(root)):
-        message = message.replace(candidate, path.relative_to(root).as_posix())
+        message = message.replace(candidate, replacement)
     return message
 
 
@@ -72,6 +77,8 @@ class ImageRecord:
     mode: str | None = None
     format: str | None = None
     dhash: str | None = None
+    robust_hashes: tuple[str, ...] = ()
+    luminance_histogram: tuple[float, ...] = ()
     exif_orientation: int | None = None
     orientation_applied: bool = False
     error_kind: str | None = None
@@ -94,11 +101,15 @@ class Finding:
 def finding_fingerprint(finding: dict[str, Any]) -> str:
     """Identifica um achado sem depender da mensagem ou da ordem das chaves."""
 
+    details = dict(finding.get("details", {}))
+    # cluster_id é ordinal de apresentação: inserir outro cluster antes
+    # não pode transformar achado conhecido em achado novo na baseline.
+    details.pop("cluster_id", None)
     payload = {
         "severity": finding.get("severity"),
         "kind": finding.get("kind"),
         "paths": sorted(str(path) for path in finding.get("paths", [])),
-        "details": finding.get("details", {}),
+        "details": details,
     }
     encoded = json.dumps(
         payload,
@@ -121,7 +132,7 @@ def sha256_file(path: Path) -> str:
 def compute_dhash(image: Image.Image, hash_size: int = 8) -> int:
     """Calcula dHash: compara pixels vizinhos numa miniatura em tons de cinza."""
 
-    grayscale = image.convert("L").resize(
+    grayscale = _grayscale_on_white(image).resize(
         (hash_size + 1, hash_size),
         Image.Resampling.LANCZOS,
     )
@@ -136,26 +147,151 @@ def compute_dhash(image: Image.Image, hash_size: int = 8) -> int:
     return value
 
 
-def image_quality_metrics(image: Image.Image) -> tuple[float, float, float, float]:
-    """Brilho médio, desvio e fração quase branca numa miniatura.
-
-    Transparência é composta sobre branco: PNG transparente vazio é, na
-    prática, imagem em branco para quem treina. A miniatura limita o custo
-    em imagem grande sem mudar a conclusão de "quase sólida".
-    """
+def _grayscale_on_white(image: Image.Image) -> Image.Image:
+    """Tons de cinza com transparência composta sobre branco."""
 
     if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
         rgba = image.convert("RGBA")
         background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
         background.alpha_composite(rgba)
-        gray = background.convert("L")
-    else:
-        gray = image.convert("L")
+        return background.convert("L")
+    return image.convert("L")
+
+
+# Recortes centrais e rotações de quarto de volta. A combinação cobre a
+# cópia recortada/girada gravada nos pixels sem depender de metadado: o
+# recorte de 80% da imagem original é a vista inteira da cópia recortada.
+ROBUST_CROP_FRACTIONS = (1.0, 0.8, 0.64)
+ROBUST_ROTATIONS: tuple[Image.Transpose | None, ...] = (
+    None,
+    Image.Transpose.ROTATE_90,
+    Image.Transpose.ROTATE_180,
+    Image.Transpose.ROTATE_270,
+)
+_DCT_COSINES = tuple(
+    tuple(math.cos((2 * x + 1) * u * math.pi / 64) for x in range(32))
+    for u in range(8)
+)
+
+
+def compute_phash(image: Image.Image) -> int:
+    """pHash DCT 8x8 de uma vista quadrada da imagem.
+
+    As frequências baixas mudam pouco com recompressão, leve recorte e
+    pequena rotação. O bit do coeficiente DC guarda se a vista é clara ou
+    escura no geral; os outros 63 comparam cada coeficiente com a mediana.
+    """
+
+    gray = _grayscale_on_white(image).resize((32, 32), Image.Resampling.LANCZOS)
+    pixels = gray.tobytes()
+    rows: list[list[float]] = []
+    for y in range(32):
+        row = pixels[y * 32 : (y + 1) * 32]
+        rows.append(
+            [sum(row[x] * _DCT_COSINES[u][x] for x in range(32)) for u in range(8)]
+        )
+    coefficients: list[float] = []
+    for v in range(8):
+        for u in range(8):
+            coefficients.append(
+                sum(rows[y][u] * _DCT_COSINES[v][y] for y in range(32))
+            )
+    ordered = sorted(coefficients[1:])
+    median = ordered[len(ordered) // 2]
+    value = 0
+    for index, coefficient in enumerate(coefficients):
+        value <<= 1
+        if index == 0:
+            if sum(pixels) / len(pixels) >= 128:
+                value |= 1
+        elif coefficient > median:
+            value |= 1
+    return value
+
+
+def compute_robust_hashes(image: Image.Image) -> tuple[int, ...]:
+    """pHashes das vistas recortadas/giradas usadas na comparação robusta."""
+
+    gray = _grayscale_on_white(image)
+    width, height = gray.size
+    side = min(width, height)
+    left = (width - side) // 2
+    top = (height - side) // 2
+    square = gray.crop((left, top, left + side, top + side))
+    hashes: list[int] = []
+    for fraction in ROBUST_CROP_FRACTIONS:
+        crop_side = max(1, round(side * fraction))
+        offset = (side - crop_side) // 2
+        view = square.crop(
+            (offset, offset, offset + crop_side, offset + crop_side)
+        )
+        for rotation in ROBUST_ROTATIONS:
+            hashes.append(compute_phash(view if rotation is None else view.transpose(rotation)))
+
+    # Vista alinhada pelo eixo principal dos momentos de brilho. Girar a
+    # imagem gira o eixo junto, então a vista canônica dos dois lados se
+    # aproxima mesmo quando a rotação gravada não é múltipla de 90 graus.
+    # A ambiguidade de 180 graus entra como segunda orientação. Em imagem
+    # quase simétrica o eixo é instável; o limiar conservador e o
+    # histograma evitam transformar essa instabilidade em falso positivo.
+    thumb = square.resize((64, 64), Image.Resampling.LANCZOS)
+    pixels = thumb.tobytes()
+    mean = sum(pixels) / len(pixels)
+    weight_sum = x_sum = y_sum = xx_sum = yy_sum = xy_sum = 0.0
+    for y in range(64):
+        offset = y * 64
+        for x in range(64):
+            weight = abs(pixels[offset + x] - mean) + 1.0
+            weight_sum += weight
+            x_sum += weight * x
+            y_sum += weight * y
+            xx_sum += weight * x * x
+            yy_sum += weight * y * y
+            xy_sum += weight * x * y
+    mean_x = x_sum / weight_sum
+    mean_y = y_sum / weight_sum
+    covariance_xx = xx_sum / weight_sum - mean_x * mean_x
+    covariance_yy = yy_sum / weight_sum - mean_y * mean_y
+    covariance_xy = xy_sum / weight_sum - mean_x * mean_y
+    angle = 0.5 * math.degrees(
+        math.atan2(2 * covariance_xy, covariance_xx - covariance_yy)
+    )
+    for extra in (0.0, 180.0):
+        aligned = square.rotate(
+            angle + extra,
+            resample=Image.Resampling.BICUBIC,
+            fillcolor=int(mean),
+        )
+        for fraction in ROBUST_CROP_FRACTIONS:
+            crop_side = max(1, round(side * fraction))
+            offset = (side - crop_side) // 2
+            hashes.append(
+                compute_phash(
+                    aligned.crop(
+                        (offset, offset, offset + crop_side, offset + crop_side)
+                    )
+                )
+            )
+    return tuple(hashes)
+
+
+def image_quality_metrics(
+    image: Image.Image,
+) -> tuple[float, float, float, float, tuple[float, ...]]:
+    """Brilho médio, desvio, fração quase branca, nitidez e histograma.
+
+    A miniatura limita o custo em imagem grande sem mudar a conclusão de
+    "quase sólida". O histograma de 16 faixas serve de trava conservadora
+    para o hash robusto: vista parecida com distribuição de brilho muito
+    diferente não vira duplicata só pelo pHash.
+    """
+
+    gray = _grayscale_on_white(image)
     gray.thumbnail((256, 256), Image.Resampling.LANCZOS)
     histogram = gray.histogram()
     total = sum(histogram)
     if not total:
-        return 0.0, 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0, (0.0,) * 16
     mean = sum(value * count for value, count in enumerate(histogram)) / total
     variance = sum(((value - mean) ** 2) * count for value, count in enumerate(histogram)) / total
     near_white = sum(histogram[248:]) / total
@@ -181,11 +317,16 @@ def image_quality_metrics(image: Image.Image) -> tuple[float, float, float, floa
             gradient_total += difference * difference
             gradient_count += 1
     sharpness = gradient_total / gradient_count if gradient_count else 0.0
+    coarse_histogram = tuple(
+        round(sum(histogram[band * 16 : (band + 1) * 16]) / total, 6)
+        for band in range(16)
+    )
     return (
         round(mean, 4),
         round(math.sqrt(variance), 4),
         round(near_white, 6),
         round(sharpness, 4),
+        coarse_histogram,
     )
 
 
@@ -246,6 +387,7 @@ def inspect_image(
     class_name: str,
     path: Path,
     report_path: str | None = None,
+    robust_visual_hash: bool = True,
 ) -> ImageRecord:
     relative_path = report_path or path.relative_to(root).as_posix()
     if not path.is_file():
@@ -278,6 +420,12 @@ def inspect_image(
         with Image.open(path) as image:
             image_format = image.format
             mode = image.mode
+            pixel_limit = Image.MAX_IMAGE_PIXELS
+            if pixel_limit is not None and image.width * image.height > pixel_limit:
+                raise Image.DecompressionBombError(
+                    "Imagem excede o limite de pixels antes da decodificação: "
+                    f"{image.width}x{image.height} > {pixel_limit} pixels."
+                )
             image.verify()
         # verify() invalida o objeto; reabrir para decodificar de verdade.
         # A orientação EXIF é aplicada antes das dimensões e do dHash: uma
@@ -296,9 +444,16 @@ def inspect_image(
             orientation_applied = exif_orientation not in (None, 1)
             width, height = oriented.size
             dhash_value = compute_dhash(oriented)
-            luminance_mean, luminance_stddev, near_white_ratio, sharpness_score = image_quality_metrics(
-                oriented
+            robust_values = (
+                compute_robust_hashes(oriented) if robust_visual_hash else ()
             )
+            (
+                luminance_mean,
+                luminance_stddev,
+                near_white_ratio,
+                sharpness_score,
+                luminance_histogram,
+            ) = image_quality_metrics(oriented)
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
         return ImageRecord(
             path=relative_path,
@@ -323,6 +478,8 @@ def inspect_image(
         mode=mode,
         format=image_format,
         dhash=f"{dhash_value:016x}",
+        robust_hashes=tuple(f"{value:016x}" for value in robust_values),
+        luminance_histogram=luminance_histogram,
         exif_orientation=exif_orientation,
         orientation_applied=orientation_applied,
         luminance_mean=luminance_mean,
@@ -380,93 +537,547 @@ def _band_keys(value: int, threshold: int) -> list[tuple[int, int, int]]:
     return keys
 
 
-def _candidate_hash_pairs(
+def _candidate_strategy(threshold: int) -> str:
+    return "all-pairs" if threshold > 10 else "banded-index"
+
+
+def _iter_candidate_hash_pairs(
     hashes: list[int], threshold: int
-) -> tuple[set[tuple[int, int]], str]:
+) -> Iterator[tuple[int, int]]:
+    """Gera pares candidatos únicos sem materializar o conjunto de pares.
+
+    No índice por bandas, um par pode aparecer em vários baldes. Ele só é
+    emitido no primeiro balde em que as bandas coincidem; os outros são
+    descartados na hora. A memória fica nos baldes (hashes x bandas), não
+    no número de pares candidatos.
+    """
+
     unique = sorted(set(hashes))
-    candidates: set[tuple[int, int]] = {(value, value) for value in unique}
+    for value in unique:
+        yield value, value
     if threshold > 10:
         # Com limiar alto as bandas ficam pequenas demais e quase tudo vira
         # candidato. Nesse caso a varredura completa é mais previsível.
         for index, left in enumerate(unique):
             for right in unique[index + 1 :]:
-                candidates.add((left, right))
-        return candidates, "all-pairs"
+                yield left, right
+        return
 
+    band_keys = {value: _band_keys(value, threshold) for value in unique}
     buckets: dict[tuple[int, int, int], list[int]] = defaultdict(list)
     for value in unique:
-        for key in _band_keys(value, threshold):
+        for key in band_keys[value]:
             buckets[key].append(value)
-    for values in buckets.values():
-        ordered = sorted(set(values))
-        for index, left in enumerate(ordered):
-            for right in ordered[index + 1 :]:
-                candidates.add((left, right))
-    return candidates, "banded-index"
+    for key in sorted(buckets):
+        values = sorted(set(buckets[key]))
+        for index, left in enumerate(values):
+            for right in values[index + 1 :]:
+                first_equal = next(
+                    (
+                        left_key
+                        for left_key, right_key in zip(
+                            band_keys[left], band_keys[right], strict=True
+                        )
+                        if left_key == right_key
+                    ),
+                    None,
+                )
+                if first_equal == key:
+                    yield left, right
+
+
+def _candidate_hash_pairs(
+    hashes: list[int], threshold: int
+) -> tuple[set[tuple[int, int]], str]:
+    """Compatibilidade: materializa candidatos só para quem pede o conjunto."""
+
+    return set(_iter_candidate_hash_pairs(hashes, threshold)), _candidate_strategy(
+        threshold
+    )
+
+
+def _combinations(count: int) -> int:
+    return count * (count - 1) // 2
+
+
+def _dhash_edge_pair_count(
+    left_records: list[ImageRecord],
+    right_records: list[ImageRecord],
+    *,
+    self_edge: bool,
+) -> int:
+    """Pares de registros da aresta, excluindo duplicata exata por SHA-256."""
+
+    if self_edge:
+        sha_counts = Counter(record.sha256 for record in left_records)
+        return _combinations(len(left_records)) - sum(
+            _combinations(count) for count in sha_counts.values()
+        )
+    left_sha = Counter(record.sha256 for record in left_records)
+    right_sha = Counter(record.sha256 for record in right_records)
+    exact = sum(left_sha[sha] * right_sha.get(sha, 0) for sha in left_sha)
+    return len(left_records) * len(right_records) - exact
+
+
+def _dhash_edge_cross_split_count(
+    left_records: list[ImageRecord],
+    right_records: list[ImageRecord],
+    *,
+    self_edge: bool,
+    total_pairs: int,
+) -> int:
+    if self_edge:
+        within = 0
+        for split in {record.split for record in left_records}:
+            split_records = [r for r in left_records if r.split == split]
+            sha_counts = Counter(record.sha256 for record in split_records)
+            within += _combinations(len(split_records)) - sum(
+                _combinations(count) for count in sha_counts.values()
+            )
+        return total_pairs - within
+    within = 0
+    for split in {record.split for record in left_records} & {
+        record.split for record in right_records
+    }:
+        left_split = [r for r in left_records if r.split == split]
+        right_split = [r for r in right_records if r.split == split]
+        left_sha = Counter(record.sha256 for record in left_split)
+        right_sha = Counter(record.sha256 for record in right_split)
+        exact = sum(left_sha[sha] * right_sha.get(sha, 0) for sha in left_sha)
+        within += len(left_split) * len(right_split) - exact
+    return total_pairs - within
+
+
+def _dhash_pair_at_ordinal(
+    left_records: list[ImageRecord],
+    right_records: list[ImageRecord],
+    *,
+    self_edge: bool,
+    ordinal: int,
+    distance: int,
+) -> dict[str, Any]:
+    """Materializa um único par pelo ordinal, sem enumerar os anteriores."""
+
+    remaining = ordinal
+    if self_edge:
+        for index, left in enumerate(left_records):
+            partners = [
+                record
+                for record in left_records[index + 1 :]
+                if record.sha256 != left.sha256
+            ]
+            if remaining < len(partners):
+                right = partners[remaining]
+                break
+            remaining -= len(partners)
+        else:  # pragma: no cover - ordinal vem da contagem da própria aresta
+            raise IndexError(ordinal)
+    else:
+        for left in left_records:
+            partners = [
+                record for record in right_records if record.sha256 != left.sha256
+            ]
+            if remaining < len(partners):
+                right = partners[remaining]
+                break
+            remaining -= len(partners)
+        else:  # pragma: no cover - ordinal vem da contagem da própria aresta
+            raise IndexError(ordinal)
+    first, second = sorted((left, right), key=lambda record: record.path)
+    return {
+        "left": first.path,
+        "right": second.path,
+        "distance": distance,
+        "method": "dhash",
+        "cross_split": first.split != second.split,
+    }
+
+
+ROBUST_HISTOGRAM_MAX_DISTANCE = 0.4
+
+
+def _robust_match(
+    left: ImageRecord,
+    right: ImageRecord,
+    *,
+    robust_threshold: int,
+    dhash_threshold: int,
+) -> tuple[int, int, int, float | None] | None:
+    """Melhor casamento robusto canônico entre dois registros, se houver.
+
+    Devolve distância, índices das vistas e distância de histograma. Par já
+    encontrado pelo dHash ou duplicata exata não entra de novo: o hash
+    robusto é adicional, para recorte/rotação que o dHash perdeu.
+    """
+
+    if left.sha256 == right.sha256:
+        return None
+    if left.dhash and right.dhash:
+        dhash_distance = hamming_distance(
+            int(left.dhash, 16), int(right.dhash, 16)
+        )
+        if dhash_distance <= dhash_threshold:
+            return None
+    if not left.robust_hashes or not right.robust_hashes:
+        return None
+    best: tuple[int, int, int] | None = None
+    for left_index, left_hash in enumerate(left.robust_hashes):
+        left_value = int(left_hash, 16)
+        for right_index, right_hash in enumerate(right.robust_hashes):
+            distance = hamming_distance(left_value, int(right_hash, 16))
+            candidate = (distance, left_index, right_index)
+            if best is None or candidate < best:
+                best = candidate
+                if distance == 0 and left_index == 0 and right_index == 0:
+                    break
+    if best is None or best[0] > robust_threshold:
+        return None
+    histogram_distance: float | None = None
+    if left.luminance_histogram and right.luminance_histogram:
+        histogram_distance = round(
+            sum(
+                abs(a - b)
+                for a, b in zip(
+                    left.luminance_histogram,
+                    right.luminance_histogram,
+                    strict=True,
+                )
+            )
+            / 2,
+            4,
+        )
+        if histogram_distance > ROBUST_HISTOGRAM_MAX_DISTANCE:
+            return None
+    return best[0], best[1], best[2], histogram_distance
+
+
+def _iter_robust_matches(
+    valid: list[ImageRecord],
+    *,
+    robust_threshold: int,
+    dhash_threshold: int,
+    stats: dict[str, int],
+) -> Iterator[tuple[int, int, int, float | None]]:
+    """Gera cada casamento robusto uma vez, sem conjunto de pares.
+
+    As vistas entram num índice por bandas. Um mesmo par de registros pode
+    ser gerado por várias combinações de vistas; ele só é emitido quando a
+    combinação geradora é a canônica (menor distância, depois menores
+    índices), então não é preciso guardar pares já vistos.
+    """
+
+    entries_by_hash: dict[int, list[tuple[int, int]]] = defaultdict(list)
+    for record_index, record in enumerate(valid):
+        for variant_index, value in enumerate(record.robust_hashes):
+            entries_by_hash[int(value, 16)].append((record_index, variant_index))
+    stats["unique_robust_hashes"] = len(entries_by_hash)
+
+    for left_hash, right_hash in _iter_candidate_hash_pairs(
+        list(entries_by_hash), robust_threshold
+    ):
+        if hamming_distance(left_hash, right_hash) > robust_threshold:
+            continue
+        left_entries = entries_by_hash[left_hash]
+        right_entries = entries_by_hash[right_hash]
+        if left_hash == right_hash:
+            entry_pairs = [
+                (left_entries[i], left_entries[j])
+                for i in range(len(left_entries))
+                for j in range(i + 1, len(left_entries))
+            ]
+        else:
+            entry_pairs = [
+                (left_entry, right_entry)
+                for left_entry in left_entries
+                for right_entry in right_entries
+            ]
+        for (left_index, left_variant), (right_index, right_variant) in entry_pairs:
+            if left_index == right_index:
+                continue
+            stats["robust_candidate_pairs_checked"] += 1
+            first_index, second_index = sorted((left_index, right_index))
+            first_variant, second_variant = (
+                (left_variant, right_variant)
+                if left_index == first_index
+                else (right_variant, left_variant)
+            )
+            match = _robust_match(
+                valid[first_index],
+                valid[second_index],
+                robust_threshold=robust_threshold,
+                dhash_threshold=dhash_threshold,
+            )
+            if match is None:
+                continue
+            distance, canonical_first, canonical_second, histogram_distance = match
+            if (first_variant, second_variant) != (
+                canonical_first,
+                canonical_second,
+            ):
+                continue
+            yield first_index, second_index, distance, histogram_distance
 
 
 def visual_duplicate_analysis(
     records: list[ImageRecord],
     threshold: int,
+    *,
+    max_reported_pairs: int = 10000,
+    robust_threshold: int = 2,
+    robust_enabled: bool = True,
 ) -> tuple[list[list[ImageRecord]], list[dict[str, Any]], dict[str, Any]]:
+    """Grupos, amostra de pares e estatísticas sem materializar todos os pares.
+
+    A primeira passada conta pares por multiplicidade dos grupos de hash e
+    une os componentes. A segunda regenera as arestas para somar as
+    estatísticas por cluster e materializar só os pares amostrados, pelo
+    ordinal. `max_reported_pairs=0` é o único modo que lista todos os
+    pares, porque foi isso que o usuário pediu.
+    """
+
     valid = [record for record in records if record.valid and record.dhash]
     index_by_id = {id(record): index for index, record in enumerate(valid)}
     records_by_hash: dict[int, list[ImageRecord]] = defaultdict(list)
     for record in valid:
         records_by_hash[int(str(record.dhash), 16)].append(record)
+    for group in records_by_hash.values():
+        group.sort(key=lambda record: record.path)
 
-    candidate_pairs, strategy = _candidate_hash_pairs(
-        list(records_by_hash), threshold
-    )
     union_find = UnionFind(len(valid))
-    pairs: list[dict[str, Any]] = []
+    distance_sum: dict[str, int] = {record.path: 0 for record in valid}
     checked_hash_pairs = 0
+    dhash_pairs_total = 0
 
-    for left_hash, right_hash in sorted(candidate_pairs):
-        distance = hamming_distance(left_hash, right_hash)
-        checked_hash_pairs += 1
-        if distance > threshold:
-            continue
-        left_records = records_by_hash[left_hash]
-        right_records = records_by_hash[right_hash]
-        if left_hash == right_hash:
-            record_pairs = [
-                (left_records[i], left_records[j])
-                for i in range(len(left_records))
-                for j in range(i + 1, len(left_records))
-            ]
-        else:
-            record_pairs = [
-                (left, right) for left in left_records for right in right_records
-            ]
-        for left, right in record_pairs:
-            if left.sha256 == right.sha256:
+    def dhash_edges() -> Iterator[tuple[list[ImageRecord], list[ImageRecord], bool, int, int]]:
+        nonlocal checked_hash_pairs
+        for left_hash, right_hash in _iter_candidate_hash_pairs(
+            list(records_by_hash), threshold
+        ):
+            checked_hash_pairs += 1
+            distance = hamming_distance(left_hash, right_hash)
+            if distance > threshold:
                 continue
-            first, second = sorted((left, right), key=lambda record: record.path)
-            union_find.union(index_by_id[id(first)], index_by_id[id(second)])
-            pairs.append(
-                {
-                    "left": first.path,
-                    "right": second.path,
-                    "distance": distance,
-                    "cross_split": first.split != second.split,
-                }
+            left_records = records_by_hash[left_hash]
+            right_records = records_by_hash[right_hash]
+            self_edge = left_hash == right_hash
+            pair_count = _dhash_edge_pair_count(
+                left_records, right_records, self_edge=self_edge
             )
+            if pair_count:
+                yield left_records, right_records, self_edge, distance, pair_count
+
+    for left_records, right_records, self_edge, distance, pair_count in dhash_edges():
+        dhash_pairs_total += pair_count
+        members = left_records if self_edge else left_records + right_records
+        first_index = index_by_id[id(members[0])]
+        for record in members[1:]:
+            union_find.union(first_index, index_by_id[id(record)])
+        if self_edge:
+            sha_counts = Counter(record.sha256 for record in left_records)
+            for record in left_records:
+                partners = len(left_records) - sha_counts[record.sha256]
+                distance_sum[record.path] += distance * partners
+        else:
+            left_sha = Counter(record.sha256 for record in left_records)
+            right_sha = Counter(record.sha256 for record in right_records)
+            for record in left_records:
+                partners = len(right_records) - right_sha.get(record.sha256, 0)
+                distance_sum[record.path] += distance * partners
+            for record in right_records:
+                partners = len(left_records) - left_sha.get(record.sha256, 0)
+                distance_sum[record.path] += distance * partners
+    dhash_checked_first_pass = checked_hash_pairs
+
+    robust_stats: dict[str, int] = {
+        "robust_candidate_pairs_checked": 0,
+        "unique_robust_hashes": 0,
+    }
+    robust_pairs_total = 0
+    if robust_enabled:
+        for first_index, second_index, distance, _hist in _iter_robust_matches(
+            valid,
+            robust_threshold=robust_threshold,
+            dhash_threshold=threshold,
+            stats=robust_stats,
+        ):
+            robust_pairs_total += 1
+            union_find.union(first_index, second_index)
+            distance_sum[valid[first_index].path] += distance
+            distance_sum[valid[second_index].path] += distance
+    robust_checked_first_pass = robust_stats["robust_candidate_pairs_checked"]
 
     grouped: dict[int, list[ImageRecord]] = defaultdict(list)
     for index, record in enumerate(valid):
         grouped[union_find.find(index)].append(record)
     groups = [group for group in grouped.values() if len(group) > 1]
+    for group in groups:
+        group.sort(key=lambda record: record.path)
     groups.sort(key=lambda group: group[0].path)
-    pairs.sort(key=lambda pair: (pair["distance"], pair["left"], pair["right"]))
-    unique_hashes = len(records_by_hash)
-    stats = {
-        "strategy": strategy,
-        "unique_dhashes": unique_hashes,
-        "candidate_hash_pairs_checked": checked_hash_pairs,
-        "total_hash_pairs": unique_hashes * (unique_hashes + 1) // 2,
+    group_index_by_root = {
+        union_find.find(index_by_id[id(group[0])]): index
+        for index, group in enumerate(groups)
     }
-    return groups, pairs, stats
+
+    total_pairs = dhash_pairs_total + robust_pairs_total
+    if max_reported_pairs == 0 or total_pairs <= max_reported_pairs:
+        sample_targets: set[int] | None = None
+    elif max_reported_pairs == 1:
+        sample_targets = {0}
+    else:
+        sample_targets = {
+            round(index * (total_pairs - 1) / (max_reported_pairs - 1))
+            for index in range(max_reported_pairs)
+        }
+
+    cluster_stats: list[dict[str, Any]] = [
+        {
+            "pair_count": 0,
+            "dhash_pair_count": 0,
+            "robust_pair_count": 0,
+            "cross_split_pair_count": 0,
+            "distance_total": 0,
+            "min_distance": None,
+            "max_distance": None,
+            "dhash_distance_total": 0,
+            "dhash_min_distance": None,
+            "dhash_max_distance": None,
+            "robust_distance_total": 0,
+            "robust_min_distance": None,
+            "robust_max_distance": None,
+        }
+        for _group in groups
+    ]
+
+    def add_cluster_stats(
+        group_index: int,
+        *,
+        method: str,
+        distance: int,
+        pair_count: int,
+        cross_split_pair_count: int,
+    ) -> None:
+        stats = cluster_stats[group_index]
+        stats["pair_count"] += pair_count
+        stats[f"{method}_pair_count"] += pair_count
+        stats["cross_split_pair_count"] += cross_split_pair_count
+        stats["distance_total"] += distance * pair_count
+        stats[f"{method}_distance_total"] += distance * pair_count
+        for prefix in ("", f"{method}_"):
+            minimum = stats[f"{prefix}min_distance"]
+            maximum = stats[f"{prefix}max_distance"]
+            stats[f"{prefix}min_distance"] = (
+                distance if minimum is None else min(minimum, distance)
+            )
+            stats[f"{prefix}max_distance"] = (
+                distance if maximum is None else max(maximum, distance)
+            )
+
+    reported_pairs: list[dict[str, Any]] = []
+    ordinal = 0
+    checked_hash_pairs = 0
+    for left_records, right_records, self_edge, distance, pair_count in dhash_edges():
+        root = union_find.find(index_by_id[id(left_records[0])])
+        group_index = group_index_by_root[root]
+        add_cluster_stats(
+            group_index,
+            method="dhash",
+            distance=distance,
+            pair_count=pair_count,
+            cross_split_pair_count=_dhash_edge_cross_split_count(
+                left_records,
+                right_records,
+                self_edge=self_edge,
+                total_pairs=pair_count,
+            ),
+        )
+        if sample_targets is None:
+            targets = range(pair_count)
+        else:
+            targets = sorted(
+                target - ordinal
+                for target in sample_targets
+                if ordinal <= target < ordinal + pair_count
+            )
+        for target in targets:
+            reported_pairs.append(
+                _dhash_pair_at_ordinal(
+                    left_records,
+                    right_records,
+                    self_edge=self_edge,
+                    ordinal=target,
+                    distance=distance,
+                )
+            )
+        ordinal += pair_count
+
+    if robust_enabled:
+        robust_stats["robust_candidate_pairs_checked"] = 0
+        for first_index, second_index, distance, histogram_distance in _iter_robust_matches(
+            valid,
+            robust_threshold=robust_threshold,
+            dhash_threshold=threshold,
+            stats=robust_stats,
+        ):
+            first = valid[first_index]
+            second = valid[second_index]
+            root = union_find.find(first_index)
+            add_cluster_stats(
+                group_index_by_root[root],
+                method="robust",
+                distance=distance,
+                pair_count=1,
+                cross_split_pair_count=1 if first.split != second.split else 0,
+            )
+            if sample_targets is None or ordinal in sample_targets:
+                left, right = sorted((first, second), key=lambda record: record.path)
+                reported_pairs.append(
+                    {
+                        "left": left.path,
+                        "right": right.path,
+                        "distance": distance,
+                        "method": "robust",
+                        "cross_split": left.split != right.split,
+                        "histogram_distance": histogram_distance,
+                    }
+                )
+            ordinal += 1
+
+    for group, stats in zip(groups, cluster_stats, strict=True):
+        representative = min(
+            group, key=lambda record: (distance_sum[record.path], record.path)
+        )
+        stats["representative"] = representative.path
+        stats["representative_distance_sum"] = distance_sum[representative.path]
+        for prefix in ("", "dhash_", "robust_"):
+            count = stats[f"{prefix}pair_count"] if prefix else stats["pair_count"]
+            stats[f"{prefix}mean_distance"] = (
+                round(stats[f"{prefix}distance_total"] / count, 4) if count else None
+            )
+
+    reported_pairs.sort(
+        key=lambda pair: (pair["distance"], pair["left"], pair["right"], pair["method"])
+    )
+    unique_hashes = len(records_by_hash)
+    stats: dict[str, Any] = {
+        "strategy": _candidate_strategy(threshold),
+        "unique_dhashes": unique_hashes,
+        "candidate_hash_pairs_checked": dhash_checked_first_pass,
+        "total_hash_pairs": unique_hashes * (unique_hashes + 1) // 2,
+        "dhash_duplicate_pairs_total": dhash_pairs_total,
+        "robust_enabled": robust_enabled,
+        "robust_threshold": robust_threshold if robust_enabled else None,
+        "robust_strategy": _candidate_strategy(robust_threshold)
+        if robust_enabled
+        else None,
+        "unique_robust_hashes": robust_stats["unique_robust_hashes"],
+        "robust_candidate_pairs_checked": robust_checked_first_pass,
+        "robust_duplicate_pairs_total": robust_pairs_total,
+        "duplicate_pairs_total": total_pairs,
+        "duplicate_pairs_reported": len(reported_pairs),
+        "pairs_materialized": len(reported_pairs),
+        "cluster_stats": cluster_stats,
+    }
+    return groups, reported_pairs, stats
 
 
 def visual_duplicate_groups(
@@ -489,54 +1100,91 @@ def serialize_group(group: list[ImageRecord]) -> dict[str, Any]:
 
 
 def serialize_visual_clusters(
-    groups: list[list[ImageRecord]], pairs: list[dict[str, Any]]
+    groups: list[list[ImageRecord]],
+    pairs: list[dict[str, Any]] | None = None,
+    cluster_stats: list[dict[str, Any]] | None = None,
 ) -> list[dict[str, Any]]:
-    """Resume cada grupo visual como cluster legível, sem perder os pares.
+    """Resume cada grupo visual como cluster legível.
 
-    O representante é o medoide: a imagem com menor soma de distâncias para
-    as outras do cluster. Empate resolve pelo caminho, para o relatório ser
-    determinístico.
+    Com `cluster_stats`, as estatísticas vêm da contagem por multiplicidade
+    e não dependem da lista de pares, que pode estar amostrada. Sem elas,
+    o resumo é calculado dos pares recebidos, como nas versões anteriores.
     """
 
     clusters: list[dict[str, Any]] = []
     for index, group in enumerate(groups, start=1):
-        paths = {record.path for record in group}
-        cluster_pairs = [
-            pair for pair in pairs if pair["left"] in paths and pair["right"] in paths
-        ]
-        distance_sum: dict[str, int] = {record.path: 0 for record in group}
-        for pair in cluster_pairs:
-            distance_sum[pair["left"]] += int(pair["distance"])
-            distance_sum[pair["right"]] += int(pair["distance"])
-        representative = min(
-            group, key=lambda record: (distance_sum[record.path], record.path)
-        )
-        distances = [int(pair["distance"]) for pair in cluster_pairs]
         base = serialize_group(group)
-        clusters.append(
-            {
-                "id": f"cluster-{index:03d}",
-                **base,
+        if cluster_stats is not None:
+            stats = cluster_stats[index - 1]
+            summary = {
+                "representative": stats["representative"],
+                "representative_distance_sum": stats["representative_distance_sum"],
+                "pair_count": stats["pair_count"],
+                "dhash_pair_count": stats["dhash_pair_count"],
+                "robust_pair_count": stats["robust_pair_count"],
+                "cross_split_pair_count": stats["cross_split_pair_count"],
+                "min_distance": stats["min_distance"],
+                "max_distance": stats["max_distance"],
+                "mean_distance": stats["mean_distance"],
+                "dhash_min_distance": stats["dhash_min_distance"],
+                "dhash_max_distance": stats["dhash_max_distance"],
+                "dhash_mean_distance": stats["dhash_mean_distance"],
+                "robust_min_distance": stats["robust_min_distance"],
+                "robust_max_distance": stats["robust_max_distance"],
+                "robust_mean_distance": stats["robust_mean_distance"],
+            }
+        else:
+            paths = {record.path for record in group}
+            cluster_pairs = [
+                pair
+                for pair in (pairs or [])
+                if pair["left"] in paths and pair["right"] in paths
+            ]
+            distance_sum: dict[str, int] = {record.path: 0 for record in group}
+            for pair in cluster_pairs:
+                distance_sum[pair["left"]] += int(pair["distance"])
+                distance_sum[pair["right"]] += int(pair["distance"])
+            representative = min(
+                group, key=lambda record: (distance_sum[record.path], record.path)
+            )
+            distances = [int(pair["distance"]) for pair in cluster_pairs]
+            summary = {
                 "representative": representative.path,
+                "representative_distance_sum": distance_sum[representative.path],
                 "pair_count": len(cluster_pairs),
+                "dhash_pair_count": sum(
+                    1 for pair in cluster_pairs if pair.get("method", "dhash") == "dhash"
+                ),
+                "robust_pair_count": sum(
+                    1 for pair in cluster_pairs if pair.get("method") == "robust"
+                ),
+                "cross_split_pair_count": sum(
+                    1 for pair in cluster_pairs if pair.get("cross_split")
+                ),
                 "min_distance": min(distances) if distances else None,
                 "max_distance": max(distances) if distances else None,
                 "mean_distance": (
                     round(sum(distances) / len(distances), 4) if distances else None
                 ),
+            }
+        clusters.append(
+            {
+                "id": f"cluster-{index:03d}",
+                **base,
+                **summary,
                 "members": [
                     {
                         "path": record.path,
                         "split": record.split,
                         "class_name": record.class_name,
                         "dhash": record.dhash,
+                        "robust_hashes": list(record.robust_hashes),
                     }
                     for record in group
                 ],
             }
         )
     return clusters
-
 
 
 def sample_duplicate_pairs(
@@ -637,6 +1285,9 @@ def audit_dataset(
     max_aspect_ratio: float = 10.0,
     blur_threshold: float = 10.0,
     max_reported_duplicate_pairs: int = 10000,
+    robust_visual_hash: bool = True,
+    robust_hash_threshold: int = 2,
+    allow_external_manifest_paths: bool = False,
 ) -> dict[str, Any]:
     if isinstance(phash_threshold, bool) or not 0 <= phash_threshold <= 64:
         raise AuditInputError("--phash-threshold deve estar entre 0 e 64.")
@@ -675,6 +1326,21 @@ def audit_dataset(
         raise AuditInputError("--max-aspect-ratio deve ser finito e maior ou igual a 1.")
     if not math.isfinite(blur_threshold) or blur_threshold < 0:
         raise AuditInputError("--blur-threshold deve ser finito e maior ou igual a 0.")
+    if not isinstance(robust_visual_hash, bool):
+        raise AuditInputError("robust_visual_hash deve ser true ou false.")
+    if (
+        isinstance(robust_hash_threshold, bool)
+        or not isinstance(robust_hash_threshold, int)
+        or not 0 <= robust_hash_threshold <= 16
+    ):
+        raise AuditInputError(
+            "--robust-hash-threshold deve ser um inteiro entre 0 e 16. "
+            "O padrão conservador é 2."
+        )
+    if not isinstance(allow_external_manifest_paths, bool):
+        raise AuditInputError(
+            "allow_external_manifest_paths deve ser true ou false."
+        )
     if (
         isinstance(max_reported_duplicate_pairs, bool)
         or not isinstance(max_reported_duplicate_pairs, int)
@@ -707,7 +1373,11 @@ def audit_dataset(
 
         manifest_resolved = manifest_file.expanduser().resolve()
         root = manifest_resolved.parent
-        entries = load_manifest(manifest_resolved, manifest_default_split)
+        entries = load_manifest(
+            manifest_resolved,
+            manifest_default_split,
+            allow_external_paths=allow_external_manifest_paths,
+        )
         for entry in entries:
             split_labels[entry.split] = "(manifesto)"
             tasks.append(
@@ -738,7 +1408,14 @@ def audit_dataset(
 
     def inspect_task(task: tuple[str, str, Path, str | None]) -> ImageRecord:
         split, class_name, path, report_path = task
-        return inspect_image(root, split, class_name, path, report_path)
+        return inspect_image(
+            root,
+            split,
+            class_name,
+            path,
+            report_path,
+            robust_visual_hash=robust_visual_hash,
+        )
 
     if jobs == 1:
         records = [inspect_task(task) for task in tasks]
@@ -757,7 +1434,11 @@ def audit_dataset(
     exact_groups = group_records(records, "sha256")
     exact_groups.sort(key=lambda group: group[0].path)
     visual_groups, visual_pairs, visual_stats = visual_duplicate_analysis(
-        records, phash_threshold
+        records,
+        phash_threshold,
+        max_reported_pairs=max_reported_duplicate_pairs,
+        robust_threshold=robust_hash_threshold,
+        robust_enabled=robust_visual_hash,
     )
 
     exact_leakage = [group for group in exact_groups if len({r.split for r in group}) > 1]
@@ -1037,7 +1718,9 @@ def audit_dataset(
                 )
             )
 
-    visual_clusters = serialize_visual_clusters(visual_groups, visual_pairs)
+    visual_clusters = serialize_visual_clusters(
+        visual_groups, visual_pairs, visual_stats["cluster_stats"]
+    )
     cluster_by_paths = {
         tuple(cluster["paths"]): cluster for cluster in visual_clusters
     }
@@ -1048,6 +1731,9 @@ def audit_dataset(
             "cluster_id": cluster["id"],
             "representative": cluster["representative"],
             "pair_count": cluster["pair_count"],
+            "dhash_pair_count": cluster["dhash_pair_count"],
+            "robust_pair_count": cluster["robust_pair_count"],
+            "cross_split_pair_count": cluster["cross_split_pair_count"],
             "max_distance": cluster["max_distance"],
         }
         if serialized["cross_split"] and not active_rules["leakage"]:
@@ -1067,6 +1753,9 @@ def audit_dataset(
                     details={
                         "splits": serialized["splits"],
                         "threshold": phash_threshold,
+                        "robust_threshold": robust_hash_threshold
+                        if robust_visual_hash
+                        else None,
                         **cluster_details,
                     },
                 )
@@ -1081,6 +1770,9 @@ def audit_dataset(
                     details={
                         "split": group[0].split,
                         "threshold": phash_threshold,
+                        "robust_threshold": robust_hash_threshold
+                        if robust_visual_hash
+                        else None,
                         **cluster_details,
                     },
                 )
@@ -1190,15 +1882,16 @@ def audit_dataset(
             1 for r in valid_records if resolution_reasons(r)
         ),
         "blurry_images": sum(1 for r in valid_records if is_blurry(r)),
-        "visual_duplicate_pairs_total": len(visual_pairs),
-        "visual_duplicate_pairs_reported": min(
-            len(visual_pairs), max_reported_duplicate_pairs
-        )
-        if max_reported_duplicate_pairs
-        else len(visual_pairs),
-        "visual_duplicate_pairs_truncated": bool(
-            max_reported_duplicate_pairs
-            and len(visual_pairs) > max_reported_duplicate_pairs
+        "visual_duplicate_pairs_total": visual_stats["duplicate_pairs_total"],
+        "dhash_duplicate_pairs_total": visual_stats[
+            "dhash_duplicate_pairs_total"
+        ],
+        "robust_duplicate_pairs_total": visual_stats[
+            "robust_duplicate_pairs_total"
+        ],
+        "visual_duplicate_pairs_reported": len(visual_pairs),
+        "visual_duplicate_pairs_truncated": (
+            visual_stats["duplicate_pairs_total"] > len(visual_pairs)
         ),
     }
 
@@ -1216,7 +1909,7 @@ def audit_dataset(
         serialized_findings.append(item)
 
     return {
-        "schema_version": "5.0",
+        "schema_version": "6.0",
         "tool": "Dataset Integrity Auditor",
         "tool_version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1238,7 +1931,26 @@ def audit_dataset(
             "max_aspect_ratio": max_aspect_ratio,
             "blur_threshold": blur_threshold,
             "max_reported_duplicate_pairs": max_reported_duplicate_pairs,
-            "visual_search": visual_stats,
+            "robust_visual_hash": robust_visual_hash,
+            "robust_hash_algorithm": (
+                "pHash DCT multivista: recortes centrais 100/80/64%, "
+                "rotações de 90 graus e eixo principal; histograma de "
+                "brilho como trava"
+                if robust_visual_hash
+                else None
+            ),
+            "robust_hash_threshold": robust_hash_threshold
+            if robust_visual_hash
+            else None,
+            "robust_histogram_max_distance": ROBUST_HISTOGRAM_MAX_DISTANCE
+            if robust_visual_hash
+            else None,
+            "allow_external_manifest_paths": allow_external_manifest_paths,
+            "visual_search": {
+                key: value
+                for key, value in visual_stats.items()
+                if key != "cluster_stats"
+            },
             "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
         },
         "summary": summary,
@@ -1248,9 +1960,7 @@ def audit_dataset(
         "exact_duplicate_groups": [serialize_group(group) for group in exact_groups],
         "visual_duplicate_groups": [serialize_group(group) for group in visual_groups],
         "visual_duplicate_clusters": visual_clusters,
-        "visual_duplicate_pairs": sample_duplicate_pairs(
-            visual_pairs, max_reported_duplicate_pairs
-        ),
+        "visual_duplicate_pairs": visual_pairs,
         "leakage": {
             "exact": [serialize_group(group) for group in exact_leakage],
             "visual": [serialize_group(group) for group in visual_leakage],

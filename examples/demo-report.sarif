@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Dataset Integrity Auditor",
-          "version": "5.0.0",
+          "version": "6.0.0",
           "informationUri": "https://github.com/MuriloRip/dataset-integrity-auditor",
           "rules": [
             {
@@ -88,13 +88,26 @@
               }
             },
             {
+              "id": "split_proportion_mismatch",
+              "name": "SplitProportionMismatch",
+              "shortDescription": {
+                "text": "Proporção de split fora do esperado"
+              },
+              "fullDescription": {
+                "text": "Participação do split nas imagens válidas fora da tolerância configurada."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
+            {
               "id": "visual_leakage",
               "name": "VisualLeakage",
               "shortDescription": {
                 "text": "Possível vazamento visual entre splits"
               },
               "fullDescription": {
-                "text": "Imagens quase idênticas em splits diferentes, por dHash."
+                "text": "Imagens quase idênticas em splits diferentes, por dHash ou hash robusto."
               },
               "defaultConfiguration": {
                 "level": "error"
@@ -179,19 +192,19 @@
             {
               "physicalLocation": {
                 "artifactLocation": {
-                  "uri": "validation/cachorros/cachorro-val.png"
+                  "uri": "test/cachorros/cachorro-quase-igual.png"
                 }
               }
             }
           ],
           "partialFingerprints": {
-            "datasetIntegrityAuditor/v1": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd"
+            "datasetIntegrityAuditor/v1": "1ffdc9c63de3434a8849bafc1cc837476a7b8ccdab52c5c4d5925b4386d7d6d2"
           },
           "properties": {
             "severity": "critical",
             "paths": [
-              "validation/cachorros/cachorro-val.png",
-              "test/cachorros/cachorro-quase-igual.png"
+              "test/cachorros/cachorro-quase-igual.png",
+              "validation/cachorros/cachorro-val.png"
             ],
             "known_in_baseline": false,
             "details": {
@@ -200,9 +213,55 @@
                 "val"
               ],
               "threshold": 5,
+              "robust_threshold": 2,
               "cluster_id": "cluster-001",
               "representative": "test/cachorros/cachorro-quase-igual.png",
               "pair_count": 1,
+              "dhash_pair_count": 1,
+              "robust_pair_count": 0,
+              "cross_split_pair_count": 1,
+              "max_distance": 0
+            }
+          }
+        },
+        {
+          "ruleId": "visual_leakage",
+          "level": "error",
+          "message": {
+            "text": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "test/gatos/gato-recortado-girado.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "20cd3cc0090be2c4c8a645de1171ad189c173833e011c05005004b65f49d2b55"
+          },
+          "properties": {
+            "severity": "critical",
+            "paths": [
+              "test/gatos/gato-recortado-girado.png",
+              "validation/gatos/gato-val.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "splits": [
+                "test",
+                "val"
+              ],
+              "threshold": 5,
+              "robust_threshold": 2,
+              "cluster_id": "cluster-002",
+              "representative": "test/gatos/gato-recortado-girado.png",
+              "pair_count": 1,
+              "dhash_pair_count": 0,
+              "robust_pair_count": 1,
+              "cross_split_pair_count": 1,
               "max_distance": 0
             }
           }
@@ -237,38 +296,6 @@
               "sharpness_score": 5.5009,
               "blur_threshold": 10.0,
               "luminance_stddev": 32.5609
-            }
-          }
-        },
-        {
-          "ruleId": "class_imbalance",
-          "level": "warning",
-          "message": {
-            "text": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x)."
-          },
-          "locations": [
-            {
-              "physicalLocation": {
-                "artifactLocation": {
-                  "uri": "test/"
-                }
-              }
-            }
-          ],
-          "partialFingerprints": {
-            "datasetIntegrityAuditor/v1": "20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72"
-          },
-          "properties": {
-            "severity": "warning",
-            "paths": [],
-            "known_in_baseline": false,
-            "details": {
-              "split": "test",
-              "ratio": 3.0,
-              "classes": {
-                "cachorros": 3,
-                "gatos": 1
-              }
             }
           }
         },
@@ -407,6 +434,39 @@
               "luminance_mean": 255.0,
               "luminance_stddev": 0.0,
               "near_white_ratio": 1.0
+            }
+          }
+        },
+        {
+          "ruleId": "split_proportion_mismatch",
+          "level": "warning",
+          "message": {
+            "text": "Split train tem 47.1% das imagens válidas, mas o esperado é 60.0% (tolerância de 10.0%)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "train/"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "5eb1f7b86e600896bf54af92d3a4faed195c82e2b15a4c3e743de95ad8703fd5"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [],
+            "known_in_baseline": false,
+            "details": {
+              "split": "train",
+              "expected_proportion": 0.6,
+              "actual_proportion": 0.4706,
+              "difference": -0.1294,
+              "tolerance": 0.1,
+              "valid_images": 8,
+              "total_valid_images": 17
             }
           }
         }

@@ -8,6 +8,7 @@ Os caminhos são resolvidos em relação à pasta do manifesto.
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
 import json
 import xml.etree.ElementTree as ET
@@ -39,8 +40,24 @@ def _pick(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
     return None
 
 
+def _has_symlink_component(base: Path, given: Path) -> bool:
+    if given.is_absolute():
+        return given.is_symlink()
+    current = base
+    for part in given.parts:
+        if part in ("", "."):
+            continue
+        current = current / part
+        if current.is_symlink():
+            return True
+    return False
+
+
 def _entries_from_rows(
-    rows: list[dict[str, Any]], manifest: Path, default_split: str | None = None
+    rows: list[dict[str, Any]],
+    manifest: Path,
+    default_split: str | None = None,
+    allow_external_paths: bool = False,
 ) -> list[ManifestEntry]:
     if not rows:
         raise AuditInputError("Manifesto vazio: nenhuma imagem listada.")
@@ -76,17 +93,45 @@ def _entries_from_rows(
             raise AuditInputError(f"Manifesto linha {line}: classe deve ser texto.")
         given = Path(raw_path.strip()).expanduser()
         resolved = (given if given.is_absolute() else base / given).resolve()
+        base_resolved = base.resolve()
+        try:
+            resolved.relative_to(base_resolved)
+            inside_manifest_dir = True
+        except ValueError:
+            inside_manifest_dir = False
+        external_reasons = []
+        if given.is_absolute():
+            external_reasons.append("caminho absoluto")
+        if ".." in given.parts:
+            external_reasons.append("'..' no caminho")
+        if not inside_manifest_dir:
+            external_reasons.append("arquivo fora da pasta do manifesto")
+        if _has_symlink_component(base, given):
+            external_reasons.append("link simbólico no caminho")
+        if external_reasons and not allow_external_paths:
+            raise AuditInputError(
+                f"Manifesto linha {line}: {raw_path!r} usa "
+                + ", ".join(external_reasons)
+                + ". Por segurança, caminho externo ao manifesto exige "
+                "--allow-external-manifest-paths (ou "
+                "allow_external_manifest_paths = true na configuração)."
+            )
         if resolved.suffix.lower() not in SUPPORTED_EXTENSIONS:
             raise AuditInputError(
                 f"Manifesto linha {line}: extensão não suportada em {raw_path!r}. "
                 f"Aceitas: {', '.join(sorted(SUPPORTED_EXTENSIONS))}."
             )
-        try:
-            report_path = resolved.relative_to(base.resolve()).as_posix()
-        except ValueError:
-            # Fora da pasta do manifesto: mantém o caminho como escrito,
-            # sem expor caminho absoluto da máquina no relatório.
-            report_path = given.as_posix() if not given.is_absolute() else given.name
+        if inside_manifest_dir and not external_reasons:
+            report_path = resolved.relative_to(base_resolved).as_posix()
+        else:
+            # Externa autorizada: nome estável e único sem expor o caminho
+            # absoluto. O resumo curto evita colisão entre externas com o
+            # mesmo nome em pastas diferentes e não muda se outra externa
+            # entrar no manifesto depois.
+            digest = hashlib.sha256(
+                resolved.as_posix().encode("utf-8")
+            ).hexdigest()[:10]
+            report_path = f"@external/{digest}/{resolved.name}"
         entry = ManifestEntry(report_path, resolved, split, class_name, line)
         previous = seen.get(resolved)
         if previous is not None:
@@ -327,7 +372,10 @@ def manifest_format(path: Path) -> str:
 
 
 def load_manifest(
-    path: Path, default_split: str | None = None
+    path: Path,
+    default_split: str | None = None,
+    *,
+    allow_external_paths: bool = False,
 ) -> list[ManifestEntry]:
     path = path.expanduser()
     if not path.is_file():
@@ -347,7 +395,7 @@ def load_manifest(
         if not reader.fieldnames:
             raise AuditInputError("Manifesto CSV sem cabeçalho.")
         rows = [dict(row) for row in reader if any((v or "").strip() for v in row.values() if v)]
-        return _entries_from_rows(rows, path.resolve(), default_split)
+        return _entries_from_rows(rows, path.resolve(), default_split, allow_external_paths=allow_external_paths)
     if suffix == ".jsonl":
         rows = []
         for number, line in enumerate(text.splitlines(), start=1):
@@ -360,9 +408,9 @@ def load_manifest(
             if not isinstance(item, dict):
                 raise AuditInputError(f"Manifesto JSONL linha {number}: cada linha deve ser um objeto.")
             rows.append(item)
-        return _entries_from_rows(rows, path.resolve(), default_split)
+        return _entries_from_rows(rows, path.resolve(), default_split, allow_external_paths=allow_external_paths)
     if suffix == ".xml":
-        return _entries_from_rows(_rows_from_cvat(text, default_split), path.resolve(), default_split)
+        return _entries_from_rows(_rows_from_cvat(text, default_split), path.resolve(), default_split, allow_external_paths=allow_external_paths)
     if suffix == ".json":
         try:
             data = json.loads(text)
@@ -371,7 +419,7 @@ def load_manifest(
         if isinstance(data, dict) and isinstance(data.get("images"), list) and (
             "annotations" in data or "categories" in data
         ):
-            return _entries_from_rows(_rows_from_coco(data, default_split), path.resolve(), default_split)
+            return _entries_from_rows(_rows_from_coco(data, default_split), path.resolve(), default_split, allow_external_paths=allow_external_paths)
         if (
             isinstance(data, list)
             and data
@@ -380,7 +428,7 @@ def load_manifest(
             and "annotations" in data[0]
         ):
             return _entries_from_rows(
-                _rows_from_label_studio(data, default_split), path.resolve(), default_split
+                _rows_from_label_studio(data, default_split), path.resolve(), default_split, allow_external_paths=allow_external_paths
             )
         if isinstance(data, dict):
             for key in ("images", "items", "entries", "data"):
@@ -394,5 +442,5 @@ def load_manifest(
                 )
         if not isinstance(data, list):
             raise AuditInputError("Manifesto JSON deve ser uma lista de objetos.")
-        return _entries_from_rows(data, path.resolve(), default_split)
+        return _entries_from_rows(data, path.resolve(), default_split, allow_external_paths=allow_external_paths)
     raise AuditInputError("O manifesto deve ser .csv, .json, .jsonl ou .xml (CVAT).")

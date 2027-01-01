@@ -11,6 +11,9 @@ max_image_dimension = 8192
 max_aspect_ratio = 10.0
 blur_threshold = 10.0
 max_reported_duplicate_pairs = 10000
+robust_visual_hash = true
+robust_hash_threshold = 2
+allow_external_manifest_paths = false
 
 # Proporção esperada de imagens válidas por split. Precisa somar 1.
 # Sem esta tabela, a proporção não é checada.

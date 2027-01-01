@@ -4,6 +4,7 @@
 O dataset contém de propósito:
 - vazamento exato entre train e test;
 - duplicata visual entre validation e test;
+- cópia recortada e girada entre validation e test, para o hash robusto;
 - uma imagem corrompida;
 - desbalanceamento e classe ausente em um split;
 - imagem quase em branco, borrada, miniatura abaixo do mínimo e faixa
@@ -111,6 +112,17 @@ def generate(output: Path, force: bool = False) -> None:
     for x in range(0, 320, 32):
         strip_draw.rectangle((x, 0, x + 15, 15), fill=(240, 120, 40))
     strip_image.save(strip, format="PNG")
+
+    # Recorte central de 80% girado 90 graus e gravado nos pixels: o dHash
+    # perde, o hash robusto multivista encontra.
+    cropped_rotated = output / "test" / "gatos" / "gato-recortado-girado.png"
+    with Image.open(output / "validation" / "gatos" / "gato-val.png") as image:
+        rgb = image.convert("RGB")
+        side = round(min(rgb.size) * 0.8)
+        offset = (min(rgb.size) - side) // 2
+        rgb.crop((offset, offset, offset + side, offset + side)).transpose(
+            Image.Transpose.ROTATE_90
+        ).save(cropped_rotated, format="PNG")
 
     blurred = output / "validation" / "gatos" / "borrada.png"
     with Image.open(output / "validation" / "gatos" / "gato-val.png") as image:

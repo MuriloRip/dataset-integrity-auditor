@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "5.0.0",
+  "tool_version": "6.0.0",
   "findings": [
     {
       "fingerprint": "1862bd4c32e14003260b0472cfca436a6e16cecf2056b782709b0142ee685290",
@@ -13,21 +13,24 @@
       "message": "Imagem possivelmente borrada: validation/gatos/borrada.png (nitidez 5.5009, limiar 10.0)."
     },
     {
-      "fingerprint": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd",
+      "fingerprint": "1ffdc9c63de3434a8849bafc1cc837476a7b8ccdab52c5c4d5925b4386d7d6d2",
       "severity": "critical",
       "kind": "visual_leakage",
       "paths": [
-        "validation/cachorros/cachorro-val.png",
-        "test/cachorros/cachorro-quase-igual.png"
+        "test/cachorros/cachorro-quase-igual.png",
+        "validation/cachorros/cachorro-val.png"
       ],
       "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
     },
     {
-      "fingerprint": "20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72",
-      "severity": "warning",
-      "kind": "class_imbalance",
-      "paths": [],
-      "message": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x)."
+      "fingerprint": "20cd3cc0090be2c4c8a645de1171ad189c173833e011c05005004b65f49d2b55",
+      "severity": "critical",
+      "kind": "visual_leakage",
+      "paths": [
+        "test/gatos/gato-recortado-girado.png",
+        "validation/gatos/gato-val.png"
+      ],
+      "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
     },
     {
       "fingerprint": "41e271cb661776d420d488e3d6670e824e35dae8d18036fcb60c1860a7cf0a07",
@@ -37,6 +40,13 @@
         "train/gatos/branco.png"
       ],
       "message": "Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos)."
+    },
+    {
+      "fingerprint": "5eb1f7b86e600896bf54af92d3a4faed195c82e2b15a4c3e743de95ad8703fd5",
+      "severity": "warning",
+      "kind": "split_proportion_mismatch",
+      "paths": [],
+      "message": "Split train tem 47.1% das imagens válidas, mas o esperado é 60.0% (tolerância de 10.0%)."
     },
     {
       "fingerprint": "8b78bf458790da347b659e4f402db70bc202c0af099d4c04e7678f0cb8d79c48",

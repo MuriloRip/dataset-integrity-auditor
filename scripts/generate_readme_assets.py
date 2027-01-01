@@ -193,7 +193,7 @@ def flow_image() -> None:
 
     boxes = [
         ("Dataset", "pastas train/val/test\nou manifesto/exportação", "#eaf2f8"),
-        ("Auditoria", "SHA-256 + dHash + EXIF\nqualidade, borrão e splits", "#fef9e7"),
+        ("Auditoria", "SHA-256 + dHash + robusto\nEXIF, qualidade e splits", "#fef9e7"),
         ("Relatórios", "HTML · JSON · CSV · SARIF\nbaseline para CI", "#eafaf1"),
     ]
     box_w, box_h, y = 330, 190, 190

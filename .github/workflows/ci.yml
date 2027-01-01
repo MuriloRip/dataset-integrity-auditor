@@ -9,10 +9,11 @@ permissions:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
         python-version: ["3.10", "3.11", "3.12"]
     steps:
       - uses: actions/checkout@v4
@@ -25,37 +26,42 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e ".[dev]"
       - name: Lint
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: ruff check src tests scripts
       - name: Typecheck
+        if: matrix.os == 'ubuntu-latest' && matrix.python-version == '3.12'
         run: mypy src/dataset_integrity_auditor
       - name: Test
         run: python -m unittest discover -s tests -v
       - name: Demo smoke test
+        shell: bash
         run: |
-          python scripts/generate_demo_dataset.py --output /tmp/dataset-integrity-demo
+          work="$(python -c 'import tempfile; print(tempfile.mkdtemp())')"
+          demo="$work/dataset-integrity-demo"
+          python scripts/generate_demo_dataset.py --output "$demo"
           set +e
-          dataset-integrity-auditor /tmp/dataset-integrity-demo --config examples/dataset-audit.toml --json /tmp/demo-report.json --html /tmp/demo-report.html --csv /tmp/demo-report.csv --sarif /tmp/demo-report.sarif
+          dataset-integrity-auditor "$demo" --config examples/dataset-audit.toml --json "$work/demo-report.json" --html "$work/demo-report.html" --csv "$work/demo-report.csv" --sarif "$work/demo-report.sarif"
           code=$?
           set -e
           test "$code" -eq 1
-          test -s /tmp/demo-report.json
-          test -s /tmp/demo-report.html
-          test -s /tmp/demo-report.csv
-          test -s /tmp/demo-report.sarif
-          python -c "import json; sarif=json.load(open('/tmp/demo-report.sarif')); assert sarif['version']=='2.1.0'; assert sarif['runs'][0]['results']"
-          dataset-integrity-auditor /tmp/dataset-integrity-demo --write-baseline /tmp/baseline.json --no-json --no-html
-          dataset-integrity-auditor /tmp/dataset-integrity-demo --baseline /tmp/baseline.json --no-json --no-html
+          test -s "$work/demo-report.json"
+          test -s "$work/demo-report.html"
+          test -s "$work/demo-report.csv"
+          test -s "$work/demo-report.sarif"
+          WORK="$work" python -c "import json,os; sarif=json.load(open(os.path.join(os.environ['WORK'],'demo-report.sarif'))); assert sarif['version']=='2.1.0'; assert sarif['runs'][0]['results']"
+          dataset-integrity-auditor "$demo" --write-baseline "$work/baseline.json" --no-json --no-html
+          dataset-integrity-auditor "$demo" --baseline "$work/baseline.json" --no-json --no-html
           set +e
-          dataset-integrity-auditor /tmp/dataset-integrity-demo/manifest.csv --config examples/dataset-audit.toml --json /tmp/manifest-report.json --no-html
+          dataset-integrity-auditor "$demo/manifest.csv" --config examples/dataset-audit.toml --json "$work/manifest-report.json" --no-html
           code=$?
           set -e
           test "$code" -eq 1
-          python -c "import json; r=json.load(open('/tmp/manifest-report.json')); assert r['input']['type']=='manifest'; assert r['summary']['near_blank_images']==1; assert r['summary']['blurry_images']==1; assert r['summary']['extreme_resolution_images']==2; assert r['class_quality']['gatos']['near_blank_images']==1"
+          WORK="$work" python -c "import json,os; r=json.load(open(os.path.join(os.environ['WORK'],'manifest-report.json'))); assert r['input']['type']=='manifest'; assert r['summary']['near_blank_images']==1; assert r['summary']['blurry_images']==1; assert r['summary']['extreme_resolution_images']==2; assert r['summary']['robust_duplicate_pairs_total']==1; assert r['class_quality']['gatos']['near_blank_images']==1"
           set +e
-          dataset-integrity-auditor /tmp/dataset-integrity-demo/annotations.coco.json --config examples/dataset-audit.toml --json /tmp/coco-report.json --no-html --max-duplicate-pairs 0
+          dataset-integrity-auditor "$demo/annotations.coco.json" --config examples/dataset-audit.toml --json "$work/coco-report.json" --no-html --max-duplicate-pairs 0
           code=$?
           set -e
           test "$code" -eq 1
-          python -c "import json; r=json.load(open('/tmp/coco-report.json')); assert r['input']['format']=='coco-json'; assert r['summary']['total_images']==17"
-          dataset-integrity-auditor compare /tmp/baseline.json /tmp/demo-report.json --json /tmp/comparison.json --html /tmp/comparison.html
-          python -c "import json; c=json.load(open('/tmp/comparison.json')); assert c['summary']['added']['total']==0; assert c['summary']['unchanged']['total']==9"
+          WORK="$work" python -c "import json,os; r=json.load(open(os.path.join(os.environ['WORK'],'coco-report.json'))); assert r['input']['format']=='coco-json'; assert r['summary']['total_images']==18"
+          dataset-integrity-auditor compare "$work/baseline.json" "$work/demo-report.json" --json "$work/comparison.json" --html "$work/comparison.html"
+          WORK="$work" python -c "import json,os; c=json.load(open(os.path.join(os.environ['WORK'],'comparison.json'))); assert c['summary']['added']['total']==0; assert c['summary']['unchanged']['total']==10"

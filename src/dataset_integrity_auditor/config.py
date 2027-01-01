@@ -44,6 +44,9 @@ class AuditorConfig:
     max_aspect_ratio: float = 10.0
     blur_threshold: float = 10.0
     max_reported_duplicate_pairs: int = 10000
+    robust_visual_hash: bool = True
+    robust_hash_threshold: int = 2
+    allow_external_manifest_paths: bool = False
 
 
 def _require_bool(value: Any, name: str) -> bool:
@@ -68,6 +71,9 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         "max_aspect_ratio",
         "blur_threshold",
         "max_reported_duplicate_pairs",
+        "robust_visual_hash",
+        "robust_hash_threshold",
+        "allow_external_manifest_paths",
     }
     unknown = sorted(set(data) - allowed)
     if unknown:
@@ -156,6 +162,23 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
             "maior ou igual a 0 (0 = sem limite)."
         )
 
+    robust_visual_hash = _require_bool(
+        data.get("robust_visual_hash", True), "robust_visual_hash"
+    )
+    robust_hash_threshold = data.get("robust_hash_threshold", 2)
+    if (
+        isinstance(robust_hash_threshold, bool)
+        or not isinstance(robust_hash_threshold, int)
+        or not 0 <= robust_hash_threshold <= 16
+    ):
+        raise AuditInputError(
+            "Configuração 'robust_hash_threshold' deve ser um inteiro entre 0 e 16."
+        )
+    allow_external_manifest_paths = _require_bool(
+        data.get("allow_external_manifest_paths", False),
+        "allow_external_manifest_paths",
+    )
+
     min_image_dimension = positive_int("min_image_dimension", 32)
     max_image_dimension = positive_int("max_image_dimension", 8192)
     if max_image_dimension < min_image_dimension:
@@ -178,6 +201,9 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         max_aspect_ratio=max_aspect_ratio,
         blur_threshold=blur_threshold,
         max_reported_duplicate_pairs=max_reported_duplicate_pairs,
+        robust_visual_hash=robust_visual_hash,
+        robust_hash_threshold=robust_hash_threshold,
+        allow_external_manifest_paths=allow_external_manifest_paths,
     )
 
 
