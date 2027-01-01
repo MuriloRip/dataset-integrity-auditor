@@ -4,6 +4,11 @@ imbalance_ratio = 3.0
 fail_on = "any"
 jobs = 4
 split_proportion_tolerance = 0.10
+blank_white_ratio = 0.98
+solid_stddev = 2.0
+min_image_dimension = 32
+max_image_dimension = 8192
+max_aspect_ratio = 10.0
 
 # Proporção esperada de imagens válidas por split. Precisa somar 1.
 # Sem esta tabela, a proporção não é checada.
@@ -20,3 +25,5 @@ leakage = true
 missing_classes = true
 class_imbalance = true
 split_proportions = true
+image_quality = true
+resolution = true

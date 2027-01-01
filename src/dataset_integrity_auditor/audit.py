@@ -74,6 +74,11 @@ class ImageRecord:
     dhash: str | None = None
     exif_orientation: int | None = None
     orientation_applied: bool = False
+    error_kind: str | None = None
+    luminance_mean: float | None = None
+    luminance_stddev: float | None = None
+    near_white_ratio: float | None = None
+    aspect_ratio: float | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +135,32 @@ def compute_dhash(image: Image.Image, hash_size: int = 8) -> int:
     return value
 
 
+def image_quality_metrics(image: Image.Image) -> tuple[float, float, float]:
+    """Brilho médio, desvio e fração quase branca numa miniatura.
+
+    Transparência é composta sobre branco: PNG transparente vazio é, na
+    prática, imagem em branco para quem treina. A miniatura limita o custo
+    em imagem grande sem mudar a conclusão de "quase sólida".
+    """
+
+    if image.mode in ("RGBA", "LA") or (image.mode == "P" and "transparency" in image.info):
+        rgba = image.convert("RGBA")
+        background = Image.new("RGBA", rgba.size, (255, 255, 255, 255))
+        background.alpha_composite(rgba)
+        gray = background.convert("L")
+    else:
+        gray = image.convert("L")
+    gray.thumbnail((256, 256), Image.Resampling.LANCZOS)
+    histogram = gray.histogram()
+    total = sum(histogram)
+    if not total:
+        return 0.0, 0.0, 0.0
+    mean = sum(value * count for value, count in enumerate(histogram)) / total
+    variance = sum(((value - mean) ** 2) * count for value, count in enumerate(histogram)) / total
+    near_white = sum(histogram[248:]) / total
+    return round(mean, 4), round(math.sqrt(variance), 4), round(near_white, 6)
+
+
 def hamming_distance(left: int, right: int) -> int:
     return (left ^ right).bit_count()
 
@@ -181,8 +212,25 @@ def iter_image_files(split_dir: Path) -> tuple[list[tuple[Path, str]], int]:
     return images, ignored
 
 
-def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageRecord:
-    relative_path = path.relative_to(root).as_posix()
+def inspect_image(
+    root: Path,
+    split: str,
+    class_name: str,
+    path: Path,
+    report_path: str | None = None,
+) -> ImageRecord:
+    relative_path = report_path or path.relative_to(root).as_posix()
+    if not path.is_file():
+        return ImageRecord(
+            path=relative_path,
+            split=split,
+            class_name=class_name,
+            size_bytes=0,
+            sha256="",
+            valid=False,
+            error="Arquivo listado não existe no disco.",
+            error_kind="missing_file",
+        )
     try:
         digest = sha256_file(path)
         size = path.stat().st_size
@@ -195,6 +243,7 @@ def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageR
             sha256="",
             valid=False,
             error=f"Não foi possível ler o arquivo: {_safe_error(exc, root, path)}",
+            error_kind="unreadable_file",
         )
 
     try:
@@ -219,6 +268,9 @@ def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageR
             orientation_applied = exif_orientation not in (None, 1)
             width, height = oriented.size
             dhash_value = compute_dhash(oriented)
+            luminance_mean, luminance_stddev, near_white_ratio = image_quality_metrics(
+                oriented
+            )
     except (UnidentifiedImageError, Image.DecompressionBombError, OSError, ValueError) as exc:
         return ImageRecord(
             path=relative_path,
@@ -228,6 +280,7 @@ def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageR
             sha256=digest,
             valid=False,
             error=f"{type(exc).__name__}: {_safe_error(exc, root, path)}",
+            error_kind="corrupt_image",
         )
 
     return ImageRecord(
@@ -244,6 +297,10 @@ def inspect_image(root: Path, split: str, class_name: str, path: Path) -> ImageR
         dhash=f"{dhash_value:016x}",
         exif_orientation=exif_orientation,
         orientation_applied=orientation_applied,
+        luminance_mean=luminance_mean,
+        luminance_stddev=luminance_stddev,
+        near_white_ratio=near_white_ratio,
+        aspect_ratio=round(max(width, height) / min(width, height), 4),
     )
 
 
@@ -460,6 +517,8 @@ DEFAULT_RULES = {
     "missing_classes": True,
     "class_imbalance": True,
     "split_proportions": True,
+    "image_quality": True,
+    "resolution": True,
 }
 
 
@@ -518,6 +577,12 @@ def audit_dataset(
     rules: dict[str, bool] | None = None,
     expected_split_proportions: dict[str, float] | None = None,
     split_proportion_tolerance: float = 0.05,
+    manifest_path: Path | None = None,
+    blank_white_ratio: float = 0.98,
+    solid_stddev: float = 2.0,
+    min_image_dimension: int = 32,
+    max_image_dimension: int = 8192,
+    max_aspect_ratio: float = 10.0,
 ) -> dict[str, Any]:
     if isinstance(phash_threshold, bool) or not 0 <= phash_threshold <= 64:
         raise AuditInputError("--phash-threshold deve estar entre 0 e 64.")
@@ -540,22 +605,74 @@ def audit_dataset(
                 raise AuditInputError(f"Regra '{name}' deve ser true ou false.")
             active_rules[name] = value
 
-    root = root.expanduser().resolve()
-    split_dirs = discover_splits(root)
+    if not math.isfinite(blank_white_ratio) or not 0 < blank_white_ratio <= 1:
+        raise AuditInputError("--blank-white-ratio deve estar entre 0 (exclusivo) e 1.")
+    if not math.isfinite(solid_stddev) or not 0 <= solid_stddev <= 255:
+        raise AuditInputError("--solid-stddev deve estar entre 0 e 255.")
+    for name, value in (
+        ("--min-dimension", min_image_dimension),
+        ("--max-dimension", max_image_dimension),
+    ):
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise AuditInputError(f"{name} deve ser um inteiro positivo.")
+    if max_image_dimension < min_image_dimension:
+        raise AuditInputError("--max-dimension não pode ser menor que --min-dimension.")
+    if not math.isfinite(max_aspect_ratio) or max_aspect_ratio < 1:
+        raise AuditInputError("--max-aspect-ratio deve ser finito e maior ou igual a 1.")
 
-    tasks: list[tuple[str, str, Path]] = []
+    given_root = root.expanduser()
+    if manifest_path is not None and given_root.is_file():
+        raise AuditInputError(
+            "Informe o manifesto como caminho principal ou com --manifest, não os dois."
+        )
+    manifest_file = manifest_path
+    if manifest_file is None and given_root.is_file():
+        if given_root.suffix.lower() not in {".csv", ".json"}:
+            raise AuditInputError(
+                "O caminho principal deve ser o diretório do dataset ou um "
+                "manifesto .csv/.json."
+            )
+        manifest_file = given_root
+
+    tasks: list[tuple[str, str, Path, str | None]] = []
     ignored_files = 0
-    for split in CANONICAL_SPLITS:
-        split_dir = split_dirs.get(split)
-        if split_dir is None:
-            continue
-        image_files, ignored = iter_image_files(split_dir)
-        ignored_files += ignored
-        tasks.extend((split, class_name, path) for path, class_name in image_files)
+    split_labels: dict[str, str] = {}
+    if manifest_file is not None:
+        from .manifest import load_manifest
 
-    def inspect_task(task: tuple[str, str, Path]) -> ImageRecord:
-        split, class_name, path = task
-        return inspect_image(root, split, class_name, path)
+        manifest_resolved = manifest_file.expanduser().resolve()
+        root = manifest_resolved.parent
+        entries = load_manifest(manifest_resolved)
+        for entry in entries:
+            split_labels[entry.split] = "(manifesto)"
+            tasks.append(
+                (entry.split, entry.class_name, entry.resolved_path, entry.report_path)
+            )
+        input_info: dict[str, Any] = {
+            "type": "manifest",
+            "name": manifest_resolved.name,
+            "entries": len(entries),
+        }
+        dataset_name = manifest_resolved.name
+    else:
+        root = given_root.resolve()
+        split_dirs = discover_splits(root)
+        for split in CANONICAL_SPLITS:
+            split_dir = split_dirs.get(split)
+            if split_dir is None:
+                continue
+            split_labels[split] = split_dir.name
+            image_files, ignored = iter_image_files(split_dir)
+            ignored_files += ignored
+            tasks.extend(
+                (split, class_name, path, None) for path, class_name in image_files
+            )
+        input_info = {"type": "directory", "name": root.name, "entries": len(tasks)}
+        dataset_name = root.name
+
+    def inspect_task(task: tuple[str, str, Path, str | None]) -> ImageRecord:
+        split, class_name, path, report_path = task
+        return inspect_image(root, split, class_name, path, report_path)
 
     if jobs == 1:
         records = [inspect_task(task) for task in tasks]
@@ -585,7 +702,7 @@ def audit_dataset(
     findings: list[Finding] = []
 
     for split in CANONICAL_SPLITS:
-        if split not in split_dirs:
+        if split not in split_labels:
             continue
         split_records = [record for record in records if record.split == split]
         split_valid = [record for record in split_records if record.valid]
@@ -596,7 +713,7 @@ def audit_dataset(
         missing_classes = [class_name for class_name, count in counts.items() if count == 0]
 
         split_summaries[split] = {
-            "directory": split_dirs[split].name,
+            "directory": split_labels[split],
             "total_images": len(split_records),
             "valid_images": len(split_valid),
             "corrupt_images": len(split_records) - len(split_valid),
@@ -679,15 +796,116 @@ def audit_dataset(
                 )
 
     for record in corrupt_records if active_rules["corrupt_images"] else []:
+        missing = record.error_kind == "missing_file"
         findings.append(
             Finding(
                 severity="critical",
-                kind="corrupt_image",
-                message=f"Imagem corrompida ou ilegível: {record.path}",
+                kind="missing_file" if missing else "corrupt_image",
+                message=(
+                    f"Arquivo do manifesto não encontrado: {record.path}"
+                    if missing
+                    else f"Imagem corrompida ou ilegível: {record.path}"
+                ),
                 paths=(record.path,),
-                details={"error": record.error},
+                details={
+                    "error": record.error,
+                    "split": record.split,
+                    "class_name": record.class_name,
+                },
             )
         )
+
+    def is_blank(record: ImageRecord) -> bool:
+        return bool(
+            record.valid
+            and record.near_white_ratio is not None
+            and record.near_white_ratio >= blank_white_ratio
+            and (record.luminance_stddev or 0) <= max(solid_stddev, 5.0)
+        )
+
+    def is_solid(record: ImageRecord) -> bool:
+        return bool(
+            record.valid
+            and record.luminance_stddev is not None
+            and record.luminance_stddev <= solid_stddev
+        )
+
+    def resolution_reasons(record: ImageRecord) -> list[str]:
+        if not record.valid or not record.width or not record.height:
+            return []
+        reasons = []
+        smallest = min(record.width, record.height)
+        largest = max(record.width, record.height)
+        if smallest < min_image_dimension:
+            reasons.append(
+                f"menor lado com {smallest}px, abaixo do mínimo de {min_image_dimension}px"
+            )
+        if largest > max_image_dimension:
+            reasons.append(
+                f"maior lado com {largest}px, acima do máximo de {max_image_dimension}px"
+            )
+        if record.aspect_ratio is not None and record.aspect_ratio > max_aspect_ratio:
+            reasons.append(
+                f"proporção {record.aspect_ratio:.2f}:1, acima do máximo de "
+                f"{max_aspect_ratio:.2f}:1"
+            )
+        return reasons
+
+    if active_rules["image_quality"]:
+        for record in valid_records:
+            details = {
+                "split": record.split,
+                "class_name": record.class_name,
+                "luminance_mean": record.luminance_mean,
+                "luminance_stddev": record.luminance_stddev,
+                "near_white_ratio": record.near_white_ratio,
+            }
+            if is_blank(record):
+                findings.append(
+                    Finding(
+                        severity="warning",
+                        kind="near_blank_image",
+                        message=(
+                            f"Imagem quase em branco: {record.path} "
+                            f"({(record.near_white_ratio or 0):.1%} de pixels quase brancos)."
+                        ),
+                        paths=(record.path,),
+                        details=details,
+                    )
+                )
+            elif is_solid(record):
+                findings.append(
+                    Finding(
+                        severity="warning",
+                        kind="near_solid_image",
+                        message=(
+                            f"Imagem quase sólida, sem variação útil: {record.path} "
+                            f"(desvio de brilho {record.luminance_stddev})."
+                        ),
+                        paths=(record.path,),
+                        details=details,
+                    )
+                )
+    if active_rules["resolution"]:
+        for record in valid_records:
+            reasons = resolution_reasons(record)
+            if reasons:
+                findings.append(
+                    Finding(
+                        severity="warning",
+                        kind="extreme_resolution",
+                        message=f"Resolução extrema em {record.path}: " + "; ".join(reasons) + ".",
+                        paths=(record.path,),
+                        details={
+                            "split": record.split,
+                            "class_name": record.class_name,
+                            "width": record.width,
+                            "height": record.height,
+                            "aspect_ratio": record.aspect_ratio,
+                            "reasons": reasons,
+                        },
+                    )
+                )
 
     for group in exact_groups:
         serialized = serialize_group(group)
@@ -768,6 +986,70 @@ def audit_dataset(
                 )
             )
 
+    def _median(values: list[float]) -> float | None:
+        if not values:
+            return None
+        ordered = sorted(values)
+        middle = len(ordered) // 2
+        if len(ordered) % 2:
+            return round(ordered[middle], 4)
+        return round((ordered[middle - 1] + ordered[middle]) / 2, 4)
+
+    def _mean(values: list[float]) -> float | None:
+        return round(sum(values) / len(values), 4) if values else None
+
+    exact_paths = {record.path for group in exact_groups for record in group}
+    visual_paths = {record.path for group in visual_groups for record in group}
+    leakage_paths = {
+        record.path for group in exact_leakage + visual_leakage for record in group
+    }
+    class_quality: dict[str, Any] = {}
+    for class_name in all_classes:
+        class_records = [r for r in records if r.class_name == class_name]
+        class_valid = [r for r in class_records if r.valid]
+        widths = [float(r.width) for r in class_valid if r.width]
+        heights = [float(r.height) for r in class_valid if r.height]
+        aspects = [r.aspect_ratio for r in class_valid if r.aspect_ratio is not None]
+        class_quality[class_name] = {
+            "total_images": len(class_records),
+            "valid_images": len(class_valid),
+            "corrupt_images": len(class_records) - len(class_valid),
+            "splits": {
+                split: sum(1 for r in class_valid if r.split == split)
+                for split in CANONICAL_SPLITS
+                if split in split_labels
+            },
+            "width": {
+                "min": int(min(widths)) if widths else None,
+                "median": _median(widths),
+                "max": int(max(widths)) if widths else None,
+            },
+            "height": {
+                "min": int(min(heights)) if heights else None,
+                "median": _median(heights),
+                "max": int(max(heights)) if heights else None,
+            },
+            "aspect_ratio": {"median": _median(aspects), "max": max(aspects) if aspects else None},
+            "luminance_mean": _mean(
+                [r.luminance_mean for r in class_valid if r.luminance_mean is not None]
+            ),
+            "luminance_stddev_mean": _mean(
+                [r.luminance_stddev for r in class_valid if r.luminance_stddev is not None]
+            ),
+            "near_blank_images": sum(1 for r in class_valid if is_blank(r)),
+            "near_solid_images": sum(
+                1 for r in class_valid if is_solid(r) and not is_blank(r)
+            ),
+            "extreme_resolution_images": sum(
+                1 for r in class_valid if resolution_reasons(r)
+            ),
+            "exact_duplicate_images": sum(1 for r in class_records if r.path in exact_paths),
+            "visual_duplicate_images": sum(
+                1 for r in class_records if r.path in visual_paths
+            ),
+            "leakage_images": sum(1 for r in class_records if r.path in leakage_paths),
+        }
+
     severity_order = {"critical": 0, "warning": 1}
     findings.sort(
         key=lambda finding: (severity_order[finding.severity], finding.kind, finding.message)
@@ -795,6 +1077,14 @@ def audit_dataset(
             "candidate_hash_pairs_checked"
         ],
         "visual_total_hash_pairs": visual_stats["total_hash_pairs"],
+        "missing_files": sum(1 for r in records if r.error_kind == "missing_file"),
+        "near_blank_images": sum(1 for r in valid_records if is_blank(r)),
+        "near_solid_images": sum(
+            1 for r in valid_records if is_solid(r) and not is_blank(r)
+        ),
+        "extreme_resolution_images": sum(
+            1 for r in valid_records if resolution_reasons(r)
+        ),
     }
 
     serialized_findings = []
@@ -811,11 +1101,12 @@ def audit_dataset(
         serialized_findings.append(item)
 
     return {
-        "schema_version": "3.0",
+        "schema_version": "4.0",
         "tool": "Dataset Integrity Auditor",
         "tool_version": __version__,
         "generated_at": datetime.now(timezone.utc).isoformat(),
-        "dataset_root": root.name,
+        "dataset_root": dataset_name,
+        "input": input_info,
         "config": {
             "phash_algorithm": "dHash 8x8",
             "phash_threshold": phash_threshold,
@@ -825,11 +1116,17 @@ def audit_dataset(
             "rules": active_rules,
             "expected_split_proportions": expected_proportions,
             "split_proportion_tolerance": split_proportion_tolerance,
+            "blank_white_ratio": blank_white_ratio,
+            "solid_stddev": solid_stddev,
+            "min_image_dimension": min_image_dimension,
+            "max_image_dimension": max_image_dimension,
+            "max_aspect_ratio": max_aspect_ratio,
             "visual_search": visual_stats,
             "supported_extensions": sorted(SUPPORTED_EXTENSIONS),
         },
         "summary": summary,
         "splits": split_summaries,
+        "class_quality": class_quality,
         "corrupt_images": [asdict(record) for record in corrupt_records],
         "exact_duplicate_groups": [serialize_group(group) for group in exact_groups],
         "visual_duplicate_groups": [serialize_group(group) for group in visual_groups],

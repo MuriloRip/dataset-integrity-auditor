@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "tool": "Dataset Integrity Auditor",
-  "tool_version": "3.0.0",
+  "tool_version": "4.0.0",
   "findings": [
     {
       "fingerprint": "1d112cdf27b79807fb4f5131faa261867cb81cf8672ee04b6f13c7bcb6426cfd",
@@ -14,6 +14,29 @@
       "message": "Possível vazamento visual entre splits: imagens quase idênticas em test, val."
     },
     {
+      "fingerprint": "20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72",
+      "severity": "warning",
+      "kind": "class_imbalance",
+      "paths": [],
+      "message": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x)."
+    },
+    {
+      "fingerprint": "41e271cb661776d420d488e3d6670e824e35dae8d18036fcb60c1860a7cf0a07",
+      "severity": "warning",
+      "kind": "near_blank_image",
+      "paths": [
+        "train/gatos/branco.png"
+      ],
+      "message": "Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos)."
+    },
+    {
+      "fingerprint": "8b78bf458790da347b659e4f402db70bc202c0af099d4c04e7678f0cb8d79c48",
+      "severity": "warning",
+      "kind": "class_imbalance",
+      "paths": [],
+      "message": "Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x)."
+    },
+    {
       "fingerprint": "999ca375e2ab874a785b6ac95e5189d900d46ce6160318c5d06c66792c135863",
       "severity": "critical",
       "kind": "exact_leakage",
@@ -24,7 +47,16 @@
       "message": "Vazamento exato entre splits: a mesma imagem aparece em test, train."
     },
     {
-      "fingerprint": "a39e868e824629df3ed505ca26732c2a1c6bc7732bf8d4e0fdae85ea05a49079",
+      "fingerprint": "d58c6e4023401b9f8bb80e14b4256163a5d9e08dc17a32873da3a1aba6f6c620",
+      "severity": "warning",
+      "kind": "extreme_resolution",
+      "paths": [
+        "validation/cachorros/miniatura.png"
+      ],
+      "message": "Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px."
+    },
+    {
+      "fingerprint": "d9efca97c5f309083f9aba22512fda796e59c70372f9139ed981d3536c524aab",
       "severity": "critical",
       "kind": "corrupt_image",
       "paths": [
@@ -33,11 +65,13 @@
       "message": "Imagem corrompida ou ilegível: test/gatos/quebrada.png"
     },
     {
-      "fingerprint": "e534f63ed51b5846931b6b4cbbc973ec37b659f0cdda7ae449a27662964e7379",
+      "fingerprint": "fd7dce643ab9fc78d932751d4cbeae006718c936380fbb55582025a05e226538",
       "severity": "warning",
-      "kind": "class_imbalance",
-      "paths": [],
-      "message": "Split train está desbalanceado: maior/menor classe = 6.00x (limiar 3.00x)."
+      "kind": "extreme_resolution",
+      "paths": [
+        "test/cachorros/faixa.png"
+      ],
+      "message": "Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1."
     }
   ]
 }

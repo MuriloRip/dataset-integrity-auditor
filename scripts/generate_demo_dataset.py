@@ -5,12 +5,16 @@ O dataset contém de propósito:
 - vazamento exato entre train e test;
 - duplicata visual entre validation e test;
 - uma imagem corrompida;
-- desbalanceamento e classe ausente em um split.
+- desbalanceamento e classe ausente em um split;
+- imagem quase em branco, miniatura abaixo do mínimo e faixa com
+  proporção extrema;
+- manifesto CSV equivalente às pastas.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import shutil
 from pathlib import Path
 
@@ -93,10 +97,40 @@ def generate(output: Path, force: bool = False) -> None:
         output / "test" / "cachorros" / "cachorro-test.png", (70, 70, 70), (255, 120, 120), 41
     )
 
+    # Qualidade: branco, miniatura e faixa extrema.
+    blank = output / "train" / "gatos" / "branco.png"
+    Image.new("RGB", (96, 96), (255, 255, 255)).save(blank, format="PNG")
+    tiny = output / "validation" / "cachorros" / "miniatura.png"
+    tiny_image = Image.new("RGB", (16, 16), (20, 80, 160))
+    ImageDraw.Draw(tiny_image).rectangle((2, 2, 13, 13), outline=(255, 200, 40), width=2)
+    tiny_image.save(tiny, format="PNG")
+    strip = output / "test" / "cachorros" / "faixa.png"
+    strip_image = Image.new("RGB", (320, 16), (40, 40, 40))
+    strip_draw = ImageDraw.Draw(strip_image)
+    for x in range(0, 320, 32):
+        strip_draw.rectangle((x, 0, x + 15, 15), fill=(240, 120, 40))
+    strip_image.save(strip, format="PNG")
+
     # Corrompida: extensão de imagem, conteúdo inválido.
     corrupt = output / "test" / "gatos" / "quebrada.png"
     corrupt.write_bytes(b"isto nao e uma imagem PNG valida")
     (output / MARKER).write_text("dataset sintético gerado\n", encoding="utf-8")
+
+    # Manifesto equivalente: mesmos splits/classes sem depender das pastas.
+    rows = []
+    for split_dir, split in (("train", "train"), ("validation", "val"), ("test", "test")):
+        for path in sorted((output / split_dir).rglob("*.png")):
+            rows.append(
+                {
+                    "path": path.relative_to(output).as_posix(),
+                    "split": split,
+                    "class": path.parent.name,
+                }
+            )
+    with (output / "manifest.csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=["path", "split", "class"])
+        writer.writeheader()
+        writer.writerows(rows)
 
 
 def main() -> int:

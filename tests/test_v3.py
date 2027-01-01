@@ -130,7 +130,7 @@ class SarifTests(unittest.TestCase):
             self.assertEqual(
                 run["tool"]["driver"]["name"], "Dataset Integrity Auditor"
             )
-            self.assertEqual(run["tool"]["driver"]["version"], "3.0.0")
+            self.assertEqual(run["tool"]["driver"]["version"], "4.0.0")
             rule_ids = {rule["id"] for rule in run["tool"]["driver"]["rules"]}
             results = run["results"]
             self.assertEqual(len(results), len(report["findings"]))

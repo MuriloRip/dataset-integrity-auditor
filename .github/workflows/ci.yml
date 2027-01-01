@@ -45,3 +45,9 @@ jobs:
           python -c "import json; sarif=json.load(open('/tmp/demo-report.sarif')); assert sarif['version']=='2.1.0'; assert sarif['runs'][0]['results']"
           dataset-integrity-auditor /tmp/dataset-integrity-demo --write-baseline /tmp/baseline.json --no-json --no-html
           dataset-integrity-auditor /tmp/dataset-integrity-demo --baseline /tmp/baseline.json --no-json --no-html
+          set +e
+          dataset-integrity-auditor /tmp/dataset-integrity-demo/manifest.csv --config examples/dataset-audit.toml --json /tmp/manifest-report.json --no-html
+          code=$?
+          set -e
+          test "$code" -eq 1
+          python -c "import json; r=json.load(open('/tmp/manifest-report.json')); assert r['input']['type']=='manifest'; assert r['summary']['near_blank_images']==1; assert r['summary']['extreme_resolution_images']==2; assert r['class_quality']['gatos']['near_blank_images']==1"

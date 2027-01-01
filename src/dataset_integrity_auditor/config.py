@@ -19,6 +19,8 @@ RULE_NAMES = (
     "missing_classes",
     "class_imbalance",
     "split_proportions",
+    "image_quality",
+    "resolution",
 )
 FAIL_ON_VALUES = ("any", "critical", "warning", "none")
 
@@ -34,6 +36,11 @@ class AuditorConfig:
     )
     expected_split_proportions: dict[str, float] = field(default_factory=dict)
     split_proportion_tolerance: float = 0.05
+    blank_white_ratio: float = 0.98
+    solid_stddev: float = 2.0
+    min_image_dimension: int = 32
+    max_image_dimension: int = 8192
+    max_aspect_ratio: float = 10.0
 
 
 def _require_bool(value: Any, name: str) -> bool:
@@ -51,6 +58,11 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         "rules",
         "expected_split_proportions",
         "split_proportion_tolerance",
+        "blank_white_ratio",
+        "solid_stddev",
+        "min_image_dimension",
+        "max_image_dimension",
+        "max_aspect_ratio",
     }
     unknown = sorted(set(data) - allowed)
     if unknown:
@@ -108,6 +120,32 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         )
     expected = validate_expected_split_proportions(raw_expected, float(tolerance))
 
+    def number(name: str, default: float, low: float, high: float, *, low_open: bool = False) -> float:
+        value = data.get(name, default)
+        if isinstance(value, bool) or not isinstance(value, int | float):
+            raise AuditInputError(f"Configuração '{name}' deve ser um número.")
+        value = float(value)
+        if not math.isfinite(value) or value > high or (value <= low if low_open else value < low):
+            raise AuditInputError(f"Configuração '{name}' fora da faixa aceita.")
+        return value
+
+    blank_white_ratio = number("blank_white_ratio", 0.98, 0, 1, low_open=True)
+    solid_stddev = number("solid_stddev", 2.0, 0, 255)
+    max_aspect_ratio = number("max_aspect_ratio", 10.0, 1, 10000)
+
+    def positive_int(name: str, default: int) -> int:
+        value = data.get(name, default)
+        if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+            raise AuditInputError(f"Configuração '{name}' deve ser um inteiro positivo.")
+        return value
+
+    min_image_dimension = positive_int("min_image_dimension", 32)
+    max_image_dimension = positive_int("max_image_dimension", 8192)
+    if max_image_dimension < min_image_dimension:
+        raise AuditInputError(
+            "Configuração 'max_image_dimension' não pode ser menor que 'min_image_dimension'."
+        )
+
     return AuditorConfig(
         phash_threshold=threshold,
         imbalance_ratio=ratio,
@@ -116,6 +154,11 @@ def validate_config(data: dict[str, Any]) -> AuditorConfig:
         rules=rules,
         expected_split_proportions=expected,
         split_proportion_tolerance=float(tolerance),
+        blank_white_ratio=blank_white_ratio,
+        solid_stddev=solid_stddev,
+        min_image_dimension=min_image_dimension,
+        max_image_dimension=max_image_dimension,
+        max_aspect_ratio=max_aspect_ratio,
     )
 
 

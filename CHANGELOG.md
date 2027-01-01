@@ -3,6 +3,19 @@
 Todas as mudanças relevantes deste projeto serão registradas aqui.
 O formato segue, de forma simplificada, o Keep a Changelog e o versionamento semântico.
 
+## [4.0.0] - 2027-01-01
+
+### Adicionado
+
+- Manifesto de splits em CSV ou JSON como alternativa às pastas `train/val/test`: caminho principal apontando para o manifesto ou `--manifest`. Caminhos relativos à pasta do manifesto, aliases de cabeçalho e split, erro para imagem repetida ou em dois splits/classes e achado crítico `missing_file` para arquivo listado ausente.
+- Alertas configuráveis de qualidade: imagem quase em branco (`near_blank_image`), quase sólida (`near_solid_image`) e resolução extrema (`extreme_resolution`), com limiares na CLI e na configuração e regras `image_quality`/`resolution` desligáveis. Transparência é composta sobre branco antes da medição.
+- Relatório de qualidade por classe em `class_quality` no JSON e seção própria no HTML: contagens por split, faixa/mediana de tamanho, proporção, brilho médio e imagens em cada alerta, duplicata e vazamento.
+- Dataset sintético ganhou imagem em branco, miniatura, faixa extrema e `manifest.csv` equivalente; CI roda também pelo manifesto.
+
+### Alterado
+
+- Schema do relatório JSON atualizado para `4.0`, mantendo os campos principais anteriores e adicionando `input`, `class_quality` e métricas de brilho no inventário.
+
 ## [3.0.0] - 2027-01-01
 
 ### Adicionado

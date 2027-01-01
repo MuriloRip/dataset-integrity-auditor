@@ -118,6 +118,34 @@ def render_html(report: dict[str, Any]) -> str:
     else:
         clusters_html = "<p class='ok'>Nenhum cluster de duplicatas visuais no limiar configurado.</p>"
 
+    class_rows = []
+    for class_name, data in report.get("class_quality", {}).items():
+        splits_text = ", ".join(f"{k}: {v}" for k, v in data["splits"].items())
+        width = data["width"]
+        height = data["height"]
+        size_text = (
+            f"{width['min']}–{width['max']} × {height['min']}–{height['max']}"
+            if width["min"] is not None
+            else "—"
+        )
+        class_rows.append(
+            "<tr>"
+            f"<td>{_esc(class_name)}</td><td>{_esc(data['valid_images'])}/{_esc(data['total_images'])}</td>"
+            f"<td>{_esc(data['corrupt_images'])}</td><td>{_esc(splits_text)}</td>"
+            f"<td>{_esc(size_text)}</td><td>{_esc(data['near_blank_images'])}</td>"
+            f"<td>{_esc(data['near_solid_images'])}</td>"
+            f"<td>{_esc(data['extreme_resolution_images'])}</td>"
+            f"<td>{_esc(data['leakage_images'])}</td></tr>"
+        )
+    class_quality_html = (
+        "<table><thead><tr><th>Classe</th><th>Válidas/total</th><th>Corrompidas</th>"
+        "<th>Por split</th><th>Largura × altura (px)</th><th>Quase brancas</th>"
+        "<th>Quase sólidas</th><th>Resolução extrema</th><th>Em vazamento</th></tr></thead>"
+        f"<tbody>{''.join(class_rows)}</tbody></table>"
+        if class_rows
+        else "<p class='ok'>Sem classes para resumir.</p>"
+    )
+
     config_json = _esc(json.dumps(report["config"], ensure_ascii=False, indent=2))
 
     return f"""<!doctype html>
@@ -167,6 +195,9 @@ footer {{ color:var(--muted); margin-top:40px; font-size:.9rem; line-height:1.6;
     <thead><tr><th>Split</th><th>Total</th><th>Válidas</th><th>Corrompidas</th><th>Classes válidas</th><th>Desbalanceamento</th><th>Proporção</th></tr></thead>
     <tbody>{"".join(split_rows)}</tbody>
   </table>
+
+  <h2>Qualidade por classe</h2>
+  {class_quality_html}
 
   <h2>Clusters de duplicatas visuais</h2>
   {clusters_html}
@@ -236,6 +267,10 @@ _RULE_TEXT = {
     "missing_class": ("Classe ausente em split", "Split sem imagem válida de uma classe presente no dataset."),
     "class_imbalance": ("Desbalanceamento de classes", "Razão entre maior e menor classe acima do limiar."),
     "split_proportion_mismatch": ("Proporção de split fora do esperado", "Participação do split nas imagens válidas fora da tolerância configurada."),
+    "missing_file": ("Arquivo do manifesto ausente", "Imagem listada no manifesto que não existe no disco."),
+    "near_blank_image": ("Imagem quase em branco", "Imagem com fração de pixels quase brancos acima do limiar."),
+    "near_solid_image": ("Imagem quase sólida", "Imagem sem variação útil de brilho."),
+    "extreme_resolution": ("Resolução extrema", "Imagem abaixo do tamanho mínimo, acima do máximo ou com proporção extrema."),
 }
 
 

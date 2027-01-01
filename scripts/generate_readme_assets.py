@@ -192,8 +192,8 @@ def flow_image() -> None:
     d.text((64, 98), "Tudo roda na máquina local. Nenhuma imagem sai do dataset.", font=font(SANS, 21), fill=MUTED)
 
     boxes = [
-        ("Dataset", "train / val / test\npastas por classe", "#eaf2f8"),
-        ("Auditoria", "SHA-256 + dHash\nEXIF, contagem e splits", "#fef9e7"),
+        ("Dataset", "pastas train/val/test\nou manifesto CSV/JSON", "#eaf2f8"),
+        ("Auditoria", "SHA-256 + dHash + EXIF\nqualidade e splits", "#fef9e7"),
         ("Relatórios", "HTML · JSON · CSV · SARIF\nbaseline para CI", "#eafaf1"),
     ]
     box_w, box_h, y = 330, 190, 190

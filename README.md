@@ -4,9 +4,9 @@ Auditor local de integridade para datasets de classificação de imagens.
 
 Um dataset pode parecer pronto e ainda assim produzir uma métrica falsa: a mesma imagem aparece no treino e no teste, uma foto quase idêntica vaza entre splits, arquivos corrompidos quebram o pipeline e uma classe domina as outras. O **Dataset Integrity Auditor** encontra esses problemas antes do treino, sem enviar imagens para a nuvem e sem tentar corrigir o dataset automaticamente.
 
-![Relatório HTML gerado a partir do dataset sintético, com 13 imagens, 1 corrompida, vazamentos exato e visual, tabela de splits e achados críticos](docs/assets/relatorio-html.png)
+![Relatório HTML gerado a partir do dataset sintético, com 16 imagens, 1 corrompida, vazamentos exato e visual, tabela de splits e achados críticos](docs/assets/relatorio-html.png)
 
-![Diagrama do fluxo: dataset com train, val e test passa pela auditoria com SHA-256, dHash, EXIF e contagem de splits, e gera relatórios HTML, JSON, CSV e SARIF](docs/assets/fluxo-auditoria.png)
+![Diagrama do fluxo: dataset em pastas ou manifesto passa pela auditoria com SHA-256, dHash, EXIF, qualidade e contagem de splits, e gera relatórios HTML, JSON, CSV e SARIF](docs/assets/fluxo-auditoria.png)
 
 ## Para quem é
 
@@ -29,6 +29,24 @@ Aliases aceitos: `training/` para `train/`, `validation/` ou `valid/` para `val/
 
 A primeira pasta dentro do split é o nome da classe; subpastas mais profundas continuam pertencendo a essa classe. Imagem solta direto no split entra como `(sem classe)`.
 
+### Ou por manifesto
+
+Se as imagens não estão em pastas de split, liste cada uma num CSV ou JSON com caminho, split e classe. Os caminhos são relativos à pasta do manifesto:
+
+```csv
+path,split,class
+imgs/gato-01.png,train,gatos
+imgs/gato-02.png,test,gatos
+imgs/cao-01.png,validation,cachorros
+```
+
+```bash
+dataset-integrity-auditor ./splits.csv
+# equivalente: dataset-integrity-auditor ./dataset --manifest ./splits.csv
+```
+
+No JSON, use uma lista de objetos `{"path": ..., "split": ..., "class": ...}` ou um objeto com essa lista em `images`. CSV aceita vírgula, ponto e vírgula ou tabulação, e os cabeçalhos também podem ser `arquivo`, `conjunto` e `classe`. A mesma imagem listada duas vezes — ou em dois splits/classes — é erro de entrada; arquivo listado que não existe vira achado crítico `missing_file`.
+
 ## O que ele verifica
 
 - Imagens corrompidas ou ilegíveis.
@@ -38,6 +56,9 @@ A primeira pasta dentro do split é o nome da classe; subpastas mais profundas c
 - Contagem de imagens por split e por classe.
 - Desbalanceamento por classe e classe ausente em split.
 - Proporção dos splits fora do esperado, quando configurada.
+- Imagem quase em branco ou quase sólida, sem variação útil de brilho.
+- Resolução extrema: lado abaixo do mínimo, acima do máximo ou proporção largura/altura exagerada.
+- Qualidade resumida por classe: contagens por split, faixa de tamanho, brilho médio e quantas imagens caíram em cada alerta.
 - Clusters de duplicatas visuais com representante e distâncias, para revisar grupo grande sem ler par por par.
 - Relatório JSON estruturado para automação.
 - Relatório HTML autocontido para leitura humana.
@@ -95,6 +116,11 @@ dataset-integrity-auditor ./dataset --phash-threshold 5 --imbalance-ratio 3.0
 - `--write-baseline caminho`: grava os achados atuais como baseline e sai com código `0`.
 - `--fail-on any|critical|warning|none`: define quais achados novos geram código `1`. Padrão: `any`.
 - `--jobs N`: inspeciona imagens com N threads, de 1 a 32. O resultado mantém a mesma ordem.
+- `--manifest caminho`: lê os splits de um manifesto CSV/JSON em vez das pastas.
+- `--blank-white-ratio 0.98`: fração de pixels quase brancos que gera alerta de imagem em branco.
+- `--solid-stddev 2.0`: desvio de brilho máximo para alerta de imagem quase sólida.
+- `--min-dimension 32` e `--max-dimension 8192`: menor e maior lado aceitos, em pixels.
+- `--max-aspect-ratio 10`: proporção largura/altura máxima aceita.
 - `--no-json` e `--no-html`: desliga a geração de um dos relatórios.
 - `--version`: mostra a versão instalada.
 
@@ -108,6 +134,11 @@ imbalance_ratio = 3.0
 fail_on = "any"
 jobs = 4
 split_proportion_tolerance = 0.05
+blank_white_ratio = 0.98
+solid_stddev = 2.0
+min_image_dimension = 32
+max_image_dimension = 8192
+max_aspect_ratio = 10.0
 
 [expected_split_proportions]
 train = 0.7
@@ -122,6 +153,8 @@ leakage = true
 missing_classes = true
 class_imbalance = true
 split_proportions = true
+image_quality = true
+resolution = true
 ```
 
 Uso:
@@ -168,7 +201,7 @@ Se houver vazamento, corrupção, duplicata ou desbalanceamento no limiar ou aci
 
 ## Exemplo sintético reproduzível
 
-O repositório inclui um gerador de dataset sintético. Ele não baixa dados e cria, de propósito, vazamento exato, duplicata visual, imagem corrompida e desbalanceamento.
+O repositório inclui um gerador de dataset sintético. Ele não baixa dados e cria, de propósito, vazamento exato, duplicata visual, imagem corrompida, desbalanceamento, imagem em branco, miniatura e faixa de proporção extrema. Também gera `manifest.csv` equivalente às pastas.
 
 ```bash
 python scripts/generate_demo_dataset.py \
@@ -185,7 +218,7 @@ dataset-integrity-auditor examples/synthetic-dataset \
 
 Sem `--write-baseline`, o comando retorna código `1`, porque o dataset de demonstração contém problemas intencionais. Com `--write-baseline`, ele grava o baseline e retorna `0`.
 
-![Terminal executando a auditoria no dataset sintético: 13 imagens, 12 válidas, 1 corrompida, 3 achados críticos, 1 alerta e código de saída 1](docs/assets/terminal-demo.png)
+![Terminal executando a auditoria no dataset sintético: 16 imagens, 15 válidas, 1 corrompida, 3 achados críticos, 5 alertas e código de saída 1](docs/assets/terminal-demo.png)
 
 As imagens sintéticas são geradas localmente e ficam fora do Git. Para recriar o mesmo diretório depois, use `--force`; ele só apaga diretório criado por esse script. Relatórios de demonstração versionados:
 
@@ -209,10 +242,12 @@ O JSON contém, entre outros campos:
 - `visual_duplicate_groups` e `visual_duplicate_pairs`: grupos e pares por dHash.
 - `visual_duplicate_clusters`: os mesmos grupos resumidos com representante, membros, pares e distâncias.
 - `splits`: também traz `proportion`, `expected_proportion` e `proportion_difference`.
+- `input`: se a entrada foi pasta ou manifesto, com nome e número de itens.
+- `class_quality`: por classe, válidas/total, corrompidas, contagem por split, faixa/mediana de largura e altura, proporção, brilho médio, imagens quase brancas/sólidas, resolução extrema e imagens em duplicata/vazamento.
 - `leakage`: vazamentos exatos e visuais separados.
 - `findings`: achados com severidade, tipo, mensagem, caminhos, fingerprint e marca de baseline.
 - `baseline`: conhecidos, novos e resolvidos quando um baseline é usado.
-- `images`: inventário com caminho relativo, split, classe, tamanho, SHA-256, dimensões e dHash.
+- `images`: inventário com caminho relativo, split, classe, tamanho, SHA-256, dimensões, dHash e métricas de brilho.
 
 O relatório não grava o caminho absoluto do dataset; `dataset_root` traz só o nome da pasta.
 
@@ -246,6 +281,7 @@ Com `--csv`, cada achado vira uma linha com severidade, tipo, mensagem, caminhos
 - A ferramenta não verifica se o rótulo está correto. Uma imagem de cachorro dentro de `gatos/` continua sendo problema humano ou de outro validador.
 - A ferramenta não prova ausência total de vazamento; ela prova os vazamentos detectáveis por hash exato e dHash no limiar escolhido.
 - Arquivos dentro dos splits fora das extensões suportadas são ignorados e contados em `summary.ignored_files`. Arquivos soltos na raiz do dataset não entram na auditoria.
+- Qualidade de imagem é medida em miniatura de até 256px em tons de cinza, com transparência composta sobre branco. É alerta para revisar, não prova de imagem inútil: documento escaneado, produto em fundo branco e máscara legítima podem cair nele. Ajuste os limiares ou desligue `image_quality`/`resolution`.
 - Em GIF/WebP animado, o dHash usa o quadro que o Pillow entrega ao abrir o arquivo; os outros quadros não são comparados.
 - Grupo visual é transitivo: se A parece com B e B parece com C, os três caem no mesmo grupo, mesmo que A e C estejam acima do limiar entre si. Confira os pares em `visual_duplicate_pairs`.
 - Imagem acima do limite de pixels do Pillow é tratada como ilegível, em vez de ser decodificada sem limite.

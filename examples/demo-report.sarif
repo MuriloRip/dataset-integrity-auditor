@@ -6,7 +6,7 @@
       "tool": {
         "driver": {
           "name": "Dataset Integrity Auditor",
-          "version": "3.0.0",
+          "version": "4.0.0",
           "informationUri": "https://github.com/MuriloRip/dataset-integrity-auditor",
           "rules": [
             {
@@ -49,6 +49,32 @@
               }
             },
             {
+              "id": "extreme_resolution",
+              "name": "ExtremeResolution",
+              "shortDescription": {
+                "text": "Resolução extrema"
+              },
+              "fullDescription": {
+                "text": "Imagem abaixo do tamanho mínimo, acima do máximo ou com proporção extrema."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
+            {
+              "id": "near_blank_image",
+              "name": "NearBlankImage",
+              "shortDescription": {
+                "text": "Imagem quase em branco"
+              },
+              "fullDescription": {
+                "text": "Imagem com fração de pixels quase brancos acima do limiar."
+              },
+              "defaultConfiguration": {
+                "level": "warning"
+              }
+            },
+            {
               "id": "visual_leakage",
               "name": "VisualLeakage",
               "shortDescription": {
@@ -81,7 +107,7 @@
             }
           ],
           "partialFingerprints": {
-            "datasetIntegrityAuditor/v1": "a39e868e824629df3ed505ca26732c2a1c6bc7732bf8d4e0fdae85ea05a49079"
+            "datasetIntegrityAuditor/v1": "d9efca97c5f309083f9aba22512fda796e59c70372f9139ed981d3536c524aab"
           },
           "properties": {
             "severity": "critical",
@@ -90,7 +116,9 @@
             ],
             "known_in_baseline": false,
             "details": {
-              "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'"
+              "error": "UnidentifiedImageError: cannot identify image file 'test/gatos/quebrada.png'",
+              "split": "test",
+              "class_name": "gatos"
             }
           }
         },
@@ -170,7 +198,39 @@
           "ruleId": "class_imbalance",
           "level": "warning",
           "message": {
-            "text": "Split train está desbalanceado: maior/menor classe = 6.00x (limiar 3.00x)."
+            "text": "Split test está desbalanceado: maior/menor classe = 3.00x (limiar 3.00x)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "test/"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "20666b230feeec60f7f8e3f7a19793b6997a7931c20bf6232a05aab657416c72"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [],
+            "known_in_baseline": false,
+            "details": {
+              "split": "test",
+              "ratio": 3.0,
+              "classes": {
+                "cachorros": 3,
+                "gatos": 1
+              }
+            }
+          }
+        },
+        {
+          "ruleId": "class_imbalance",
+          "level": "warning",
+          "message": {
+            "text": "Split train está desbalanceado: maior/menor classe = 7.00x (limiar 3.00x)."
           },
           "locations": [
             {
@@ -182,7 +242,7 @@
             }
           ],
           "partialFingerprints": {
-            "datasetIntegrityAuditor/v1": "e534f63ed51b5846931b6b4cbbc973ec37b659f0cdda7ae449a27662964e7379"
+            "datasetIntegrityAuditor/v1": "8b78bf458790da347b659e4f402db70bc202c0af099d4c04e7678f0cb8d79c48"
           },
           "properties": {
             "severity": "warning",
@@ -190,11 +250,117 @@
             "known_in_baseline": false,
             "details": {
               "split": "train",
-              "ratio": 6.0,
+              "ratio": 7.0,
               "classes": {
                 "cachorros": 1,
-                "gatos": 6
+                "gatos": 7
               }
+            }
+          }
+        },
+        {
+          "ruleId": "extreme_resolution",
+          "level": "warning",
+          "message": {
+            "text": "Resolução extrema em test/cachorros/faixa.png: menor lado com 16px, abaixo do mínimo de 32px; proporção 20.00:1, acima do máximo de 10.00:1."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "test/cachorros/faixa.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "fd7dce643ab9fc78d932751d4cbeae006718c936380fbb55582025a05e226538"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [
+              "test/cachorros/faixa.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "split": "test",
+              "class_name": "cachorros",
+              "width": 320,
+              "height": 16,
+              "aspect_ratio": 20.0,
+              "reasons": [
+                "menor lado com 16px, abaixo do mínimo de 32px",
+                "proporção 20.00:1, acima do máximo de 10.00:1"
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "extreme_resolution",
+          "level": "warning",
+          "message": {
+            "text": "Resolução extrema em validation/cachorros/miniatura.png: menor lado com 16px, abaixo do mínimo de 32px."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "validation/cachorros/miniatura.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "d58c6e4023401b9f8bb80e14b4256163a5d9e08dc17a32873da3a1aba6f6c620"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [
+              "validation/cachorros/miniatura.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "split": "val",
+              "class_name": "cachorros",
+              "width": 16,
+              "height": 16,
+              "aspect_ratio": 1.0,
+              "reasons": [
+                "menor lado com 16px, abaixo do mínimo de 32px"
+              ]
+            }
+          }
+        },
+        {
+          "ruleId": "near_blank_image",
+          "level": "warning",
+          "message": {
+            "text": "Imagem quase em branco: train/gatos/branco.png (100.0% de pixels quase brancos)."
+          },
+          "locations": [
+            {
+              "physicalLocation": {
+                "artifactLocation": {
+                  "uri": "train/gatos/branco.png"
+                }
+              }
+            }
+          ],
+          "partialFingerprints": {
+            "datasetIntegrityAuditor/v1": "41e271cb661776d420d488e3d6670e824e35dae8d18036fcb60c1860a7cf0a07"
+          },
+          "properties": {
+            "severity": "warning",
+            "paths": [
+              "train/gatos/branco.png"
+            ],
+            "known_in_baseline": false,
+            "details": {
+              "split": "train",
+              "class_name": "gatos",
+              "luminance_mean": 255.0,
+              "luminance_stddev": 0.0,
+              "near_white_ratio": 1.0
             }
           }
         }

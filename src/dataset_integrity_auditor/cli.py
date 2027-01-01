@@ -27,7 +27,12 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "dataset",
         type=Path,
-        help="Diretório raiz com train/, val/ ou validation/ e test/, com subpastas por classe.",
+        help="Diretório com train/val/test e subpastas por classe, ou manifesto .csv/.json de splits.",
+    )
+    parser.add_argument(
+        "--manifest",
+        type=Path,
+        help="Manifesto .csv/.json com path, split e class; caminhos relativos ao manifesto.",
     )
     parser.add_argument(
         "--config",
@@ -98,6 +103,11 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         help="Tolerância da proporção dos splits, em fração (padrão: 0.05 = 5 pontos).",
     )
+    parser.add_argument("--blank-white-ratio", type=float, help="Fração de pixels quase brancos para alerta de imagem em branco (0-1).")
+    parser.add_argument("--solid-stddev", type=float, help="Desvio máximo de brilho para alerta de imagem quase sólida.")
+    parser.add_argument("--min-dimension", type=int, help="Menor lado mínimo aceito, em pixels.")
+    parser.add_argument("--max-dimension", type=int, help="Maior lado máximo aceito, em pixels.")
+    parser.add_argument("--max-aspect-ratio", type=float, help="Proporção máxima largura/altura aceita.")
     parser.add_argument("--no-json", action="store_true", help="Não gerar relatório JSON.")
     parser.add_argument("--no-html", action="store_true", help="Não gerar relatório HTML.")
     parser.add_argument(
@@ -108,13 +118,20 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _validate_outputs(dataset: Path, outputs: list[Path]) -> None:
+def _validate_outputs(
+    dataset: Path, outputs: list[Path], protected_files: list[Path]
+) -> None:
     resolved_dataset = dataset.expanduser().resolve()
     resolved_outputs = [output.expanduser().resolve() for output in outputs]
     if len(set(resolved_outputs)) != len(resolved_outputs):
         raise AuditInputError("Os arquivos de saída precisam de caminhos diferentes.")
+    protected = {path.expanduser().resolve() for path in protected_files}
     for output in resolved_outputs:
-        if output == resolved_dataset or resolved_dataset in output.parents:
+        if output in protected:
+            raise AuditInputError("A saída não pode sobrescrever manifesto, configuração ou baseline.")
+        if resolved_dataset.is_dir() and (
+            output == resolved_dataset or resolved_dataset in output.parents
+        ):
             raise AuditInputError(
                 "A saída não pode ser gravada dentro do dataset auditado. "
                 "Escolha um caminho fora dele."
@@ -180,7 +197,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.baseline is not None and args.write_baseline is not None:
             raise AuditInputError("Use --baseline ou --write-baseline, não os dois.")
-        _validate_outputs(args.dataset, outputs)
+        _validate_outputs(
+            args.dataset,
+            outputs,
+            [path for path in (args.dataset, args.manifest, args.config, args.baseline) if path],
+        )
         config = load_config(args.config)
         threshold = (
             args.phash_threshold
@@ -212,6 +233,30 @@ def main(argv: Sequence[str] | None = None) -> int:
             rules=config.rules,
             expected_split_proportions=expected_splits,
             split_proportion_tolerance=split_tolerance,
+            manifest_path=args.manifest,
+            blank_white_ratio=(
+                args.blank_white_ratio
+                if args.blank_white_ratio is not None
+                else config.blank_white_ratio
+            ),
+            solid_stddev=(
+                args.solid_stddev if args.solid_stddev is not None else config.solid_stddev
+            ),
+            min_image_dimension=(
+                args.min_dimension
+                if args.min_dimension is not None
+                else config.min_image_dimension
+            ),
+            max_image_dimension=(
+                args.max_dimension
+                if args.max_dimension is not None
+                else config.max_image_dimension
+            ),
+            max_aspect_ratio=(
+                args.max_aspect_ratio
+                if args.max_aspect_ratio is not None
+                else config.max_aspect_ratio
+            ),
         )
         baseline = load_baseline(args.baseline) if args.baseline is not None else None
         apply_baseline(report, baseline)
